@@ -10,7 +10,7 @@ that asks the slice to build that reply.
 import struct
 from dataclasses import dataclass
 
-from ._wire import i16, require_exact_len, u8, u16
+from ._wire import i16, i32, require_exact_len, u8, u16
 from .bread_caps import BREAD_OP_GET_CAPS
 from .bread_faults import BREAD_OP_GET_FAULTS
 from .bread_version_helpers import BREAD_OP_GET_VERSION
@@ -32,11 +32,14 @@ __all__ = [
     "DCMT_CAP_OPEN_LOOP_CONTROL",
     "DCMT_CAP_PID_TUNING",
     "DCMT_CAP_REFUSES",
-    "DCMT_CAP_SETPOINT_LOOP",
     "DCMT_CAP_SPEED_FEEDFORWARD",
     "DCMT_CAP_WATCHDOG_LEASE",
     "DCMT_FAULT_M1_STALL",
     "DCMT_FAULT_M2_STALL",
+    "DCMT_FLAG_BRAKE1",
+    "DCMT_FLAG_BRAKE2",
+    "DCMT_FLAG_ESTOP",
+    "DCMT_FLAG_FAULT",
     "DCMT_INPUTS_FIXED_LEN",
     "DCMT_INPUTS_OFF_BITS",
     "DCMT_INPUTS_OFF_P1A",
@@ -55,6 +58,7 @@ __all__ = [
     "DCMT_MODULE_VER_MINOR",
     "DCMT_MODULE_VER_PATCH",
     "DCMT_OP_GET_INPUTS",
+    "DCMT_OP_GET_SETPOINTS",
     "DCMT_OP_GET_STATE",
     "DCMT_OP_SET_BRAKE",
     "DCMT_OP_SET_MODE",
@@ -64,9 +68,14 @@ __all__ = [
     "DCMT_OP_SET_SPEED_FF",
     "DCMT_PID_LOOP_POSITION",
     "DCMT_PID_LOOP_SPEED",
+    "DCMT_POSITION_TARGET_MAX",
     "DCMT_PWM_MAX",
+    "DCMT_SETPOINTS_FIXED_LEN",
+    "DCMT_SETPOINTS_OFF_POS_SP1",
+    "DCMT_SETPOINTS_OFF_POS_SP2",
+    "DCMT_SETPOINTS_OFF_SPD_SP1",
+    "DCMT_SETPOINTS_OFF_SPD_SP2",
     "DCMT_SET_PID_PAYLOAD_LEN",
-    "DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN",
     "DCMT_SET_SETPOINT_PAYLOAD_LEN",
     "DCMT_SET_SPEED_FF_OFF_RPM_PER_PWM1",
     "DCMT_SET_SPEED_FF_OFF_RPM_PER_PWM2",
@@ -76,27 +85,28 @@ __all__ = [
     "DCMT_SET_SPEED_FF_OFF_TRIM2",
     "DCMT_SET_SPEED_FF_PAYLOAD_LEN",
     "DCMT_SPEED_FF_TRIM_UNBOUNDED",
+    "DCMT_SPEED_TARGET_MAX",
     "DCMT_STATE_FIXED_LEN",
-    "DCMT_STATE_OFF_BRAKES",
-    "DCMT_STATE_OFF_ESTOP",
     "DCMT_STATE_OFF_ESTOP_COUNT",
+    "DCMT_STATE_OFF_FLAGS",
     "DCMT_STATE_OFF_M1_PWM",
     "DCMT_STATE_OFF_M2_PWM",
     "DCMT_STATE_OFF_MODE",
     "DCMT_STATE_OFF_POS1",
     "DCMT_STATE_OFF_POS2",
-    "DCMT_STATE_OFF_SP1",
-    "DCMT_STATE_OFF_SP2",
     "DCMT_STATE_OFF_SPD1",
     "DCMT_STATE_OFF_SPD2",
     "DCMT_TYPE_ID",
     "DcmtInputsResult",
+    "DcmtSetpointsResult",
     "DcmtStateResult",
     "dcmt_parse_inputs_payload",
+    "dcmt_parse_setpoints_payload",
     "dcmt_parse_state_payload",
     "dcmt_query_caps",
     "dcmt_query_faults",
     "dcmt_query_inputs",
+    "dcmt_query_setpoints",
     "dcmt_query_state",
     "dcmt_query_version",
     "dcmt_query_watchdog",
@@ -107,7 +117,6 @@ __all__ = [
     "dcmt_send_set_open_loop",
     "dcmt_send_set_pid",
     "dcmt_send_set_setpoint",
-    "dcmt_send_set_setpoint_loop",
     "dcmt_send_set_speed_ff",
     "dcmt_send_set_watchdog",
     "dcmt_send_set_watchdog_lease",
@@ -115,12 +124,17 @@ __all__ = [
 
 DCMT_TYPE_ID = 0x02
 
-#: Major 3 since contracts 0.13.0: SET_PID's ``DCMT_PID_LOOP_SPEED`` gains
-#: keep their layout but are read in new units (the speed loop drives PWM
-#: directly), a reinterpretation the versioning rule makes breaking. Major 2
-#: since contracts 0.7.0: SET_PID changed layout. A controller built for one
-#: major refuses firmware reporting another.
-DCMT_MODULE_VER_MAJOR = 3
+#: Major 4 since contracts 0.14.0: 32-bit encoder positions and position
+#: targets; GET_STATE has a flags byte and no setpoints, GET_SETPOINTS reports
+#: both loops' setpoints, and SET_SETPOINT has one 9-byte form. A major-1
+#: GET_STATE was also 19 bytes, so a controller tells the two apart by the
+#: module major, not the length. Major 3 since contracts 0.13.0: SET_PID's
+#: ``DCMT_PID_LOOP_SPEED`` gains keep their layout but are read in new units
+#: (the speed loop drives PWM directly), a reinterpretation the versioning
+#: rule makes breaking. Major 2 since contracts 0.7.0: SET_PID changed
+#: layout. A controller built for one major refuses firmware reporting
+#: another.
+DCMT_MODULE_VER_MAJOR = 4
 DCMT_MODULE_VER_MINOR = 0
 DCMT_MODULE_VER_PATCH = 0
 
@@ -133,6 +147,7 @@ DCMT_OP_SET_SPEED_FF = 0x06
 
 DCMT_OP_GET_STATE = 0x80
 DCMT_OP_GET_INPUTS = 0x81
+DCMT_OP_GET_SETPOINTS = 0x83
 
 #: SET_PID payload (13 bytes):
 #: ``[loop:u8][kp1:u16][ki1:u16][kd1:u16][kp2:u16][ki2:u16][kd2:u16]``, each
@@ -160,34 +175,54 @@ DCMT_SET_SPEED_FF_OFF_TRIM2 = 7
 DCMT_SET_SPEED_FF_PAYLOAD_LEN = 8
 DCMT_SPEED_FF_TRIM_UNBOUNDED = 255
 
-#: SET_SETPOINT: ``[target1:i16][target2:i16]``, or, on firmware advertising
-#: ``DCMT_CAP_SETPOINT_LOOP``, ``[loop:u8][target1:i16][target2:i16]``. The
-#: 5-byte form writes only the named loop's setpoints (``DCMT_PID_LOOP_*``);
-#: with the capability the 4-byte form writes the position setpoints only,
-#: and without it both. Send the 5-byte form only when it is advertised.
-DCMT_SET_SETPOINT_PAYLOAD_LEN = 4
-DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN = 5
+#: SET_SETPOINT payload (9 bytes): ``[loop:u8][target1:i32][target2:i32]``.
+#: Writes only the named loop's setpoints (``DCMT_PID_LOOP_*``). Position
+#: targets are ``-DCMT_POSITION_TARGET_MAX`` to ``DCMT_POSITION_TARGET_MAX``
+#: counts and speed targets ``-DCMT_SPEED_TARGET_MAX`` to
+#: ``DCMT_SPEED_TARGET_MAX`` RPM; firmware refuses a frame with either target
+#: out of range, or an undefined loop, and stores nothing. The encoder
+#: checks only the wire type, so a value outside the range still encodes.
+DCMT_SET_SETPOINT_PAYLOAD_LEN = 9
+DCMT_POSITION_TARGET_MAX = 16777215
+DCMT_SPEED_TARGET_MAX = 32767
 
-#: GET_STATE payload (20 bytes):
-#: ``[mode:u8][m1_pwm:i16][m2_pwm:i16][sp1:i16][sp2:i16]``
-#: ``[pos1:i16][pos2:i16][spd1:i16][spd2:i16][brakes:u8][estop:u8][estop_count:u8]``.
-#: ``estop_count`` counts e-stop presses since boot and wraps at 255; module
-#: major 1 firmware sent the first 19 bytes only.
-#: ``sp1``/``sp2`` are ``BREAD_INVALID_I16`` in ``DCMT_MODE_OPEN_LOOP``;
-#: ``spd1``/``spd2`` are ``BREAD_INVALID_I16`` unless ``DCMT_MODE_CLOSED_SPEED``.
+#: GET_STATE payload (19 bytes):
+#: ``[mode:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32]``
+#: ``[spd1:i16][spd2:i16][estop_count:u8]``.
+#: ``flags`` is ``DCMT_FLAG_*``. ``pos1``/``pos2`` are the encoder counts and
+#: wrap modulo 2**32. ``estop_count`` counts e-stop presses since boot and
+#: wraps at 255. ``spd1``/``spd2`` are ``BREAD_INVALID_I16`` unless
+#: ``DCMT_MODE_CLOSED_SPEED``. The setpoints are in GET_SETPOINTS.
 DCMT_STATE_OFF_MODE = 0
-DCMT_STATE_OFF_M1_PWM = 1
-DCMT_STATE_OFF_M2_PWM = 3
-DCMT_STATE_OFF_SP1 = 5
-DCMT_STATE_OFF_SP2 = 7
-DCMT_STATE_OFF_POS1 = 9
-DCMT_STATE_OFF_POS2 = 11
-DCMT_STATE_OFF_SPD1 = 13
-DCMT_STATE_OFF_SPD2 = 15
-DCMT_STATE_OFF_BRAKES = 17
-DCMT_STATE_OFF_ESTOP = 18
-DCMT_STATE_OFF_ESTOP_COUNT = 19
-DCMT_STATE_FIXED_LEN = 20
+DCMT_STATE_OFF_FLAGS = 1
+DCMT_STATE_OFF_M1_PWM = 2
+DCMT_STATE_OFF_M2_PWM = 4
+DCMT_STATE_OFF_POS1 = 6
+DCMT_STATE_OFF_POS2 = 10
+DCMT_STATE_OFF_SPD1 = 14
+DCMT_STATE_OFF_SPD2 = 16
+DCMT_STATE_OFF_ESTOP_COUNT = 18
+DCMT_STATE_FIXED_LEN = 19
+
+#: GET_STATE flags; ESTOP and FAULT sit where ``RLHT_FLAG_*`` has them.
+DCMT_FLAG_ESTOP = 0x01
+DCMT_FLAG_BRAKE1 = 0x02
+DCMT_FLAG_BRAKE2 = 0x04
+DCMT_FLAG_FAULT = 0x08
+
+#: GET_SETPOINTS payload (12 bytes):
+#: ``[pos_sp1:i32][pos_sp2:i32][spd_sp1:i16][spd_sp2:i16]``. Both loops'
+#: stored setpoints whatever the mode, always valid: what SET_SETPOINT
+#: stored, or what the firmware moved them to since (an e-stop, watchdog
+#: trip or fault moves the position setpoints to the encoders and zeroes the
+#: speed setpoints, and keeps each position setpoint on its encoder while
+#: that motor's hold brake stays on and no new setpoint for it arrives, so
+#: two reads during a hold can differ).
+DCMT_SETPOINTS_OFF_POS_SP1 = 0
+DCMT_SETPOINTS_OFF_POS_SP2 = 4
+DCMT_SETPOINTS_OFF_SPD_SP1 = 8
+DCMT_SETPOINTS_OFF_SPD_SP2 = 10
+DCMT_SETPOINTS_FIXED_LEN = 12
 
 #: GET_INPUTS payload (10 bytes), behind ``DCMT_CAP_INPUTS``:
 #: ``[valid:u8][bits:u8][p1a:u16][p1b:u16][p2a:u16][p2b:u16]``.
@@ -248,9 +283,8 @@ DCMT_CAP_ESTOP_HOLD = 1 << 7
 #: Without this flag every frame reports applied, including ones the firmware
 #: ignored.
 DCMT_CAP_REFUSES = 1 << 8
-#: SET_SETPOINT takes the 5-byte loop form, and the 4-byte form writes the
-#: position setpoints only. Without it, the 4-byte form writes both.
-DCMT_CAP_SETPOINT_LOOP = 1 << 9
+#: Bit 9 is reserved: it was ``DCMT_CAP_SETPOINT_LOOP`` until module major 3
+#: and is not to be reused.
 #: SET_WATCHDOG takes the 3-byte lease form (``bread_watchdog``).
 DCMT_CAP_WATCHDOG_LEASE = 1 << 10
 #: Stall faults latch per motor: GET_FAULTS reports ``DCMT_FAULT_*`` bits and
@@ -271,8 +305,10 @@ DCMT_FAULT_M2_STALL = 0x02
 
 DCMT_CAP_BASELINE_FLAGS = DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL
 
-_STATE = struct.Struct("<BhhhhhhhhBBB")
+_STATE = struct.Struct("<BBhhiihhB")
 assert _STATE.size == DCMT_STATE_FIXED_LEN
+_SETPOINTS = struct.Struct("<iihh")
+assert _SETPOINTS.size == DCMT_SETPOINTS_FIXED_LEN
 _INPUTS = struct.Struct("<BBHHHH")
 assert _INPUTS.size == DCMT_INPUTS_FIXED_LEN
 
@@ -285,8 +321,8 @@ assert _PID.size == DCMT_SET_PID_PAYLOAD_LEN
 _SPEED_FF = struct.Struct("<BHBBHB")
 assert _SPEED_FF.size == DCMT_SET_SPEED_FF_PAYLOAD_LEN
 _U16_U8 = struct.Struct("<HB")
-_SETPOINT_LOOP = struct.Struct("<Bhh")
-assert _SETPOINT_LOOP.size == DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN
+_SETPOINT = struct.Struct("<Bii")
+assert _SETPOINT.size == DCMT_SET_SETPOINT_PAYLOAD_LEN
 
 
 @dataclass(frozen=True, slots=True)
@@ -294,22 +330,31 @@ class DcmtStateResult:
     """``dcmt_state_result_t``."""
 
     mode: int
+    #: ``DCMT_FLAG_*``: the e-stop input, each brake, a latched fault.
+    flags: int
     #: Current PWM output, always valid.
     m1_pwm: int
     m2_pwm: int
-    #: Active setpoint; ``BREAD_INVALID_I16`` in OPEN_LOOP.
-    sp1: int
-    sp2: int
-    #: Encoder position, always populated.
+    #: Encoder count, always populated; wraps modulo 2**32.
     pos1: int
     pos2: int
     #: Tachometer speed; ``BREAD_INVALID_I16`` unless CLOSED_SPEED.
     spd1: int
     spd2: int
-    brakes: int
-    estop: int
     #: E-stop presses since boot, wrapping at 255.
     estop_count: int
+
+
+@dataclass(frozen=True, slots=True)
+class DcmtSetpointsResult:
+    """``dcmt_setpoints_result_t``."""
+
+    #: Position setpoints in encoder counts, always valid.
+    pos_sp1: int
+    pos_sp2: int
+    #: Speed setpoints in RPM, always valid.
+    spd_sp1: int
+    spd_sp2: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -342,18 +387,14 @@ def dcmt_send_set_mode(mode: int) -> bytes:
     return _U8.pack(u8("mode", mode))
 
 
-def dcmt_send_set_setpoint(target1: int, target2: int) -> bytes:
-    """``DCMT_OP_SET_SETPOINT`` payload: ``[target1:i16][target2:i16]``."""
-    return _I16_I16.pack(i16("target1", target1), i16("target2", target2))
+def dcmt_send_set_setpoint(loop: int, target1: int, target2: int) -> bytes:
+    """``DCMT_OP_SET_SETPOINT`` payload: ``[loop:u8][target1:i32][target2:i32]``.
 
-
-def dcmt_send_set_setpoint_loop(loop: int, target1: int, target2: int) -> bytes:
-    """``DCMT_OP_SET_SETPOINT`` 5-byte payload: ``[loop:u8][target1:i16][target2:i16]``.
-
-    Writes only the named loop's setpoints. Send only when
-    ``DCMT_CAP_SETPOINT_LOOP`` is advertised.
+    Writes only the named loop's setpoints (``DCMT_PID_LOOP_*``). Firmware
+    refuses a target outside ``DCMT_POSITION_TARGET_MAX`` or
+    ``DCMT_SPEED_TARGET_MAX``.
     """
-    return _SETPOINT_LOOP.pack(u8("loop", loop), i16("target1", target1), i16("target2", target2))
+    return _SETPOINT.pack(u8("loop", loop), i32("target1", target1), i32("target2", target2))
 
 
 def dcmt_send_set_pid(
@@ -442,6 +483,11 @@ def dcmt_query_state() -> bytes:
     return _U8.pack(DCMT_OP_GET_STATE)
 
 
+def dcmt_query_setpoints() -> bytes:
+    """SET_REPLY payload requesting ``DCMT_OP_GET_SETPOINTS``."""
+    return _U8.pack(DCMT_OP_GET_SETPOINTS)
+
+
 def dcmt_query_inputs() -> bytes:
     """SET_REPLY payload requesting ``DCMT_OP_GET_INPUTS``.
 
@@ -478,6 +524,16 @@ def dcmt_parse_state_payload(payload: bytes) -> DcmtStateResult:
     """
     require_exact_len("DCMT GET_STATE", payload, DCMT_STATE_FIXED_LEN)
     return DcmtStateResult(*_STATE.unpack_from(payload))
+
+
+def dcmt_parse_setpoints_payload(payload: bytes) -> DcmtSetpointsResult:
+    """Parse a GET_SETPOINTS reply payload (``dcmt_parse_setpoints_payload``).
+
+    Like the C parser, this rejects any length other than
+    ``DCMT_SETPOINTS_FIXED_LEN``, trailing bytes included.
+    """
+    require_exact_len("DCMT GET_SETPOINTS", payload, DCMT_SETPOINTS_FIXED_LEN)
+    return DcmtSetpointsResult(*_SETPOINTS.unpack_from(payload))
 
 
 def dcmt_parse_inputs_payload(payload: bytes) -> DcmtInputsResult:

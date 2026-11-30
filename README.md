@@ -96,6 +96,18 @@ with `DCMT_OP_SET_SPEED_FF`, behind `DCMT_CAP_SPEED_FEEDFORWARD`. A
 controller built for major 2 refuses major 3 firmware; see
 `docs/controller-compatibility.md`.
 
+DCMT module major 4 (contracts 0.14.0) makes encoder positions and
+position targets 32-bit:
+- GET_STATE is 19 bytes, with i32 positions and a `flags` byte
+  (`DCMT_FLAG_*`) in place of `brakes` and `estop`.
+- The setpoints of both loops moved to GET_SETPOINTS (0x83).
+- `SET_SETPOINT` has one 9-byte form, `[loop:u8][target1:i32][target2:i32]`.
+  Position targets are limited to ±(2^24 − 1) counts, where the firmware's
+  float position loop is exact.
+
+A controller built for major 3 refuses major 4 firmware; see the Major 4
+section of `docs/controller-compatibility.md`.
+
 ## E-stop Count
 
 Both state replies carry `estop_count`, a u8 count of hardware e-stop
@@ -103,8 +115,9 @@ presses since boot that wraps at 255, like the watchdog's `trip_count`. A
 press and release between two polls leaves `estop` clear but moves the
 count, so a controller sees a press it missed.
 
-- DCMT: the last byte of the 20-byte GET_STATE reply
+- DCMT: the last byte of the GET_STATE reply
   (`DCMT_STATE_OFF_ESTOP_COUNT`), part of the layout since module major 2.
+  The reply is 19 bytes since major 4, 20 bytes in majors 2 and 3.
 - RLHT: appended after the 19-byte reply (`RLHT_STATE_OFF_ESTOP_COUNT`) by
   firmware that advertises `RLHT_CAP_ESTOP_COUNT`. The RLHT major stays 1:
   `rlht_parse_state_payload()` already ignored trailing bytes, so older
@@ -254,8 +267,9 @@ assert (CRUMBS_TYPE_ID_ANY, CRUMBS_CMD_SET_REPLY, request.hex()) == (0x00, 0xFE,
 # The GET_STATE reply payload read back through the transport. Each parser
 # applies the length rule of its C namesake: rlht_parse_state_payload reads
 # the 19-byte prefix, then the optional estop_count byte, and ignores the
-# rest; dcmt_parse_state_payload, dcmt_parse_inputs_payload and
-# bread_watchdog_parse_payload require the exact length. Making the
+# rest; dcmt_parse_state_payload, dcmt_parse_setpoints_payload,
+# dcmt_parse_inputs_payload and bread_watchdog_parse_payload require the
+# exact length. Making the
 # rule uniform would change a golden vector, so it is a decision of its own.
 state = rlht_parse_state_payload(bytes.fromhex("0002f401f6fffa002c016400c800e803d00706"))
 assert (state.t1_deci_c, state.t2_deci_c, state.tc1, state.tc2) == (500, -10, 2, 1)

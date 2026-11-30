@@ -2,6 +2,62 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking, DCMT:** `DCMT_MODULE_VER_MAJOR` is 4. Encoder positions and
+  position targets are 32-bit (#73).
+  - **GET_STATE** is 19 bytes:
+    `[mode:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32][spd1:i16][spd2:i16][estop_count:u8]`.
+    `flags` (`DCMT_FLAG_ESTOP` 0x01, `BRAKE1` 0x02, `BRAKE2` 0x04, `FAULT`
+    0x08; ESTOP and FAULT where RLHT has them) replaces `brakes` and
+    `estop`. `pos1`/`pos2` are the encoder counts and wrap modulo 2^32. The
+    setpoints moved to GET_SETPOINTS, and `DCMT_STATE_OFF_*` moved with the
+    layout.
+  - **SET_SETPOINT** has one 9-byte form,
+    `[loop:u8][target1:i32][target2:i32]`. Position targets are
+    ±`DCMT_POSITION_TARGET_MAX` (2^24 − 1) counts, where the firmware's
+    float position error is exact. Speed targets are
+    ±`DCMT_SPEED_TARGET_MAX` (32767) RPM. Firmware refuses a frame with
+    either target out of range, storing nothing for either motor. The 4-
+    and 5-byte forms are gone.
+    - C: `dcmt_send_set_setpoint(dev, loop, int32_t, int32_t)`, and
+      `dcmt_send_set_setpoint_loop()` and `dcmt_set_setpoint_loop_t` are
+      removed.
+    - Python: `dcmt_send_set_setpoint(loop, target1, target2)`, and
+      `dcmt_send_set_setpoint_loop()` is removed.
+  - **`DCMT_CAP_SETPOINT_LOOP`** (bit 9) is removed. The bit is reserved,
+    not reused.
+  - **The guard is the module major, not the length.** A major-1 GET_STATE
+    was also 19 bytes, so a 0.6-era parser would accept the new reply.
+    `bread_check_module_compat()` refuses it: a controller built against
+    0.13.0 or earlier refuses major 4 firmware, and one built against this
+    release refuses major 3. Move the controller and the DCMT firmware
+    together.
+  - **What breaks for controllers:** reading `brakes`, `estop`, `sp1` or
+    `sp2` from GET_STATE, and calling `dcmt_send_set_setpoint()` without
+    `loop`. RLHT is unchanged.
+  - **The golden vectors that change:** the `DCMT_MODULE_VER_MAJOR`
+    constant, every GET_STATE parse vector and the state offsets, the
+    SET_SETPOINT encode vectors (the `dcmt_send_set_setpoint_loop` ones
+    removed), and the removed `DCMT_CAP_SETPOINT_LOOP` and
+    `DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN` constants. The new constants and
+    the GET_SETPOINTS vectors are added.
+
+### Added
+
+- DCMT `GET_SETPOINTS` (`DCMT_OP_GET_SETPOINTS`, 0x83), through SET_REPLY
+  (#73). The 12-byte reply is
+  `[pos_sp1:i32][pos_sp2:i32][spd_sp1:i16][spd_sp2:i16]`.
+  - Both loops' stored setpoints, whatever the mode, always valid. That
+    includes the ones the firmware moved itself, through a hold or a fault.
+  - C: `dcmt_setpoints_t`, `DCMT_SETPOINTS_OFF_*`, `DCMT_SETPOINTS_FIXED_LEN`,
+    `dcmt_query_setpoints()`, `dcmt_parse_setpoints_payload()` (exact
+    length) and `dcmt_get_setpoints()`. Python: `dcmt_query_setpoints()`,
+    `dcmt_parse_setpoints_payload()` and `DcmtSetpointsResult`.
+- `dcmt_parse_set_setpoint_payload()`, an exact-length SET_SETPOINT parser
+  for the firmware.
+- Python `_wire.i32()`, the i32 range check.
+
 ## [0.13.0] - 2026-11-06
 
 ### Changed

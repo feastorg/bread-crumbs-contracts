@@ -87,7 +87,9 @@ Flags:
   the controller reads GET_STATE to see what took effect. On firmware
   without the flag every frame reports applied, including ones the
   firmware ignored
-- bit 9: `DCMT_CAP_SETPOINT_LOOP` — `SET_SETPOINT` takes the 5-byte form
+- bit 9: reserved since module major 4 (contracts 0.14.0), where
+  `SET_SETPOINT` has one 9-byte form with i32 targets; not to be reused.
+  Until major 3 it was `DCMT_CAP_SETPOINT_LOOP` — `SET_SETPOINT` took the 5-byte form
   `[loop:u8][target1:i16][target2:i16]`, which writes only the named
   loop's setpoints (`DCMT_PID_LOOP_*`), and the 4-byte form writes the
   position setpoints only. Any other length is refused
@@ -235,10 +237,10 @@ such firmware (see `controller-compatibility.md`):
   or a new setpoint arrives, where they used to stop following at the
   clear. All three fail safe, but a controller that predates the flag does
   not expect them.
-- Firmware that advertises `DCMT_CAP_SETPOINT_LOOP` writes the 4-byte
+- Until module major 4, firmware that advertised `DCMT_CAP_SETPOINT_LOOP` wrote the 4-byte
   `SET_SETPOINT` into the position setpoints only. A controller that
-  predates the flag and relied on it to set a speed target leaves the speed
-  setpoint where it was, so closed-loop speed runs at that target (0 after
+  predated the flag and relied on it to set a speed target left the speed
+  setpoint where it was, so closed-loop speed ran at that target (0 after
   a hold), not at the value it sent.
 - Firmware that advertises `RLHT_CAP_SETPOINT_LIMITS` refuses
   `SET_SETPOINTS` in open loop and above its ceiling, where it used to

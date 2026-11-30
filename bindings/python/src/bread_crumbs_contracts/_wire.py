@@ -7,7 +7,8 @@ reject it, and a reply of the wrong length into a ``ValueError`` before
 ``struct`` could raise its own error type.
 
 The two length rules mirror the C parsers as they are today, not a single
-policy: ``dcmt_parse_state_payload()``, ``dcmt_parse_inputs_payload()`` and
+policy: ``dcmt_parse_state_payload()``, ``dcmt_parse_setpoints_payload()``,
+``dcmt_parse_inputs_payload()`` and
 ``bread_watchdog_parse_payload()`` reject any length other than the fixed
 one, while ``rlht_parse_state_payload()``, ``bread_caps_parse_payload()``
 and ``bread_parse_version()`` read a fixed prefix and ignore trailing bytes
@@ -21,6 +22,7 @@ golden vectors record which lengths the C accepts.
 U8_MIN, U8_MAX = 0, 0xFF
 U16_MIN, U16_MAX = 0, 0xFFFF
 I16_MIN, I16_MAX = -0x8000, 0x7FFF
+I32_MIN, I32_MAX = -0x80000000, 0x7FFFFFFF
 
 
 def _check_int(name: str, value: int, lo: int, hi: int) -> int:
@@ -44,6 +46,11 @@ def u16(name: str, value: int) -> int:
 def i16(name: str, value: int) -> int:
     """Return ``value`` if it fits an ``int16_t``, else raise."""
     return _check_int(name, value, I16_MIN, I16_MAX)
+
+
+def i32(name: str, value: int) -> int:
+    """Return ``value`` if it fits an ``int32_t``, else raise."""
+    return _check_int(name, value, I32_MIN, I32_MAX)
 
 
 def require_exact_len(name: str, payload: bytes, fixed_len: int) -> None:

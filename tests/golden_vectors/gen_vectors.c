@@ -231,7 +231,10 @@ static void emit_constants(void)
     CONST(DCMT_OP_SET_SPEED_FF);
     CONST(DCMT_OP_GET_STATE);
     CONST(DCMT_OP_GET_INPUTS);
+    CONST(DCMT_OP_GET_SETPOINTS);
     CONST(DCMT_PWM_MAX);
+    CONST(DCMT_POSITION_TARGET_MAX);
+    CONST(DCMT_SPEED_TARGET_MAX);
     CONST(DCMT_SET_PID_PAYLOAD_LEN);
     CONST(DCMT_SET_SPEED_FF_OFF_STATIC1);
     CONST(DCMT_SET_SPEED_FF_OFF_RPM_PER_PWM1);
@@ -242,24 +245,29 @@ static void emit_constants(void)
     CONST(DCMT_SET_SPEED_FF_PAYLOAD_LEN);
     CONST(DCMT_SPEED_FF_TRIM_UNBOUNDED);
     CONST(DCMT_SET_SETPOINT_PAYLOAD_LEN);
-    CONST(DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN);
     CONST(DCMT_FAULT_M1_STALL);
     CONST(DCMT_FAULT_M2_STALL);
     CONST(DCMT_PID_LOOP_POSITION);
     CONST(DCMT_PID_LOOP_SPEED);
     CONST(DCMT_STATE_OFF_MODE);
+    CONST(DCMT_STATE_OFF_FLAGS);
     CONST(DCMT_STATE_OFF_M1_PWM);
     CONST(DCMT_STATE_OFF_M2_PWM);
-    CONST(DCMT_STATE_OFF_SP1);
-    CONST(DCMT_STATE_OFF_SP2);
     CONST(DCMT_STATE_OFF_POS1);
     CONST(DCMT_STATE_OFF_POS2);
     CONST(DCMT_STATE_OFF_SPD1);
     CONST(DCMT_STATE_OFF_SPD2);
-    CONST(DCMT_STATE_OFF_BRAKES);
-    CONST(DCMT_STATE_OFF_ESTOP);
     CONST(DCMT_STATE_OFF_ESTOP_COUNT);
     CONST(DCMT_STATE_FIXED_LEN);
+    CONST(DCMT_FLAG_ESTOP);
+    CONST(DCMT_FLAG_BRAKE1);
+    CONST(DCMT_FLAG_BRAKE2);
+    CONST(DCMT_FLAG_FAULT);
+    CONST(DCMT_SETPOINTS_OFF_POS_SP1);
+    CONST(DCMT_SETPOINTS_OFF_POS_SP2);
+    CONST(DCMT_SETPOINTS_OFF_SPD_SP1);
+    CONST(DCMT_SETPOINTS_OFF_SPD_SP2);
+    CONST(DCMT_SETPOINTS_FIXED_LEN);
     CONST(DCMT_INPUTS_OFF_VALID);
     CONST(DCMT_INPUTS_OFF_BITS);
     CONST(DCMT_INPUTS_OFF_P1A);
@@ -286,7 +294,6 @@ static void emit_constants(void)
     CONST(DCMT_CAP_CLEAR_WATCHDOG_TRIP);
     CONST(DCMT_CAP_ESTOP_HOLD);
     CONST(DCMT_CAP_REFUSES);
-    CONST(DCMT_CAP_SETPOINT_LOOP);
     CONST(DCMT_CAP_WATCHDOG_LEASE);
     CONST(DCMT_CAP_FAULTS);
     CONST(DCMT_CAP_INPUTS);
@@ -448,12 +455,12 @@ static void vec_dcmt_send_set_mode(uint8_t mode)
                 dcmt_send_set_mode(&g_dev, mode));
 }
 
-static void vec_dcmt_send_set_setpoint(int16_t t1, int16_t t2)
+static void vec_dcmt_send_set_setpoint(uint8_t loop, int32_t t1, int32_t t2)
 {
-    char a[64];
-    ARGS(a, "\"target1\": %d, \"target2\": %d", t1, t2);
+    char a[96];
+    ARGS(a, "\"loop\": %u, \"target1\": %ld, \"target2\": %ld", loop, (long)t1, (long)t2);
     emit_encode("dcmt_send_set_setpoint", a, "DCMT_TYPE_ID", "DCMT_OP_SET_SETPOINT",
-                dcmt_send_set_setpoint(&g_dev, t1, t2));
+                dcmt_send_set_setpoint(&g_dev, loop, t1, t2));
 }
 
 static void vec_dcmt_send_set_pid(uint8_t loop, uint16_t kp1, uint16_t ki1, uint16_t kd1,
@@ -484,14 +491,6 @@ static void vec_dcmt_send_set_watchdog(uint16_t timeout_ms)
     ARGS(a, "\"timeout_ms\": %u", timeout_ms);
     emit_encode("dcmt_send_set_watchdog", a, "DCMT_TYPE_ID", "BREAD_OP_SET_WATCHDOG",
                 dcmt_send_set_watchdog(&g_dev, timeout_ms));
-}
-
-static void vec_dcmt_send_set_setpoint_loop(uint8_t loop, int16_t t1, int16_t t2)
-{
-    char a[96];
-    ARGS(a, "\"loop\": %u, \"target1\": %d, \"target2\": %d", loop, t1, t2);
-    emit_encode("dcmt_send_set_setpoint_loop", a, "DCMT_TYPE_ID", "DCMT_OP_SET_SETPOINT",
-                dcmt_send_set_setpoint_loop(&g_dev, loop, t1, t2));
 }
 
 static void vec_dcmt_send_set_watchdog_lease(uint16_t timeout_ms, uint8_t flags)
@@ -586,9 +585,16 @@ static void emit_encode_vectors(void)
     vec_dcmt_send_set_mode(DCMT_MODE_CLOSED_SPEED);
     vec_dcmt_send_set_mode(255);
 
-    vec_dcmt_send_set_setpoint(100, -100);
-    vec_dcmt_send_set_setpoint(0, 0);
-    vec_dcmt_send_set_setpoint(INT16_MIN, INT16_MAX);
+    /* Position and speed targets; the position range's ends; values past
+       i16 with every byte distinct (catches byte order and i16 truncation);
+       zero; and the i32 extremes with an undefined loop, which the codec
+       packs as given and firmware refuses. */
+    vec_dcmt_send_set_setpoint(DCMT_PID_LOOP_POSITION, 1234, -1234);
+    vec_dcmt_send_set_setpoint(DCMT_PID_LOOP_SPEED, 300, -300);
+    vec_dcmt_send_set_setpoint(DCMT_PID_LOOP_POSITION, DCMT_POSITION_TARGET_MAX, -DCMT_POSITION_TARGET_MAX);
+    vec_dcmt_send_set_setpoint(DCMT_PID_LOOP_POSITION, 0x00012345, -0x00102030);
+    vec_dcmt_send_set_setpoint(0, 0, 0);
+    vec_dcmt_send_set_setpoint(255, INT32_MIN, INT32_MAX);
 
     /* DCMT's default gains 0.15 / 0.01 / 0.01 on both loops, distinct
        gains with a high and a low byte each, zero, and extremes. */
@@ -612,11 +618,6 @@ static void emit_encode_vectors(void)
     vec_dcmt_send_set_watchdog(UINT16_MAX);
     vec_dcmt_send_clear_watchdog_trip();
 
-    vec_dcmt_send_set_setpoint_loop(DCMT_PID_LOOP_POSITION, 1234, -1234);
-    vec_dcmt_send_set_setpoint_loop(DCMT_PID_LOOP_SPEED, 30, -30);
-    vec_dcmt_send_set_setpoint_loop(0, 0, 0);
-    vec_dcmt_send_set_setpoint_loop(255, INT16_MIN, INT16_MAX);
-
     vec_dcmt_send_set_watchdog_lease(5000, BREAD_WATCHDOG_FLAG_COMMANDS_ONLY);
     vec_dcmt_send_set_watchdog_lease(0, 0);
     vec_dcmt_send_set_watchdog_lease(UINT16_MAX, 255);
@@ -628,6 +629,7 @@ static void emit_encode_vectors(void)
     vec_query("dcmt_query_watchdog", dcmt_query_watchdog(&g_dev));
     vec_query("dcmt_query_faults", dcmt_query_faults(&g_dev));
     vec_query("dcmt_query_inputs", dcmt_query_inputs(&g_dev));
+    vec_query("dcmt_query_setpoints", dcmt_query_setpoints(&g_dev));
 
     array_end(0);
 }
@@ -729,41 +731,65 @@ static void vec_dcmt_parse_state(const crumbs_message_t *reply, uint8_t len)
 
     result_begin();
     RESULT_FIELD("mode", r.mode, 0);
+    RESULT_FIELD("flags", r.flags, 0);
     RESULT_FIELD("m1_pwm", r.m1_pwm, 0);
     RESULT_FIELD("m2_pwm", r.m2_pwm, 0);
-    RESULT_FIELD("sp1", r.sp1, 0);
-    RESULT_FIELD("sp2", r.sp2, 0);
     RESULT_FIELD("pos1", r.pos1, 0);
     RESULT_FIELD("pos2", r.pos2, 0);
     RESULT_FIELD("spd1", r.spd1, 0);
     RESULT_FIELD("spd2", r.spd2, 0);
-    RESULT_FIELD("brakes", r.brakes, 0);
-    RESULT_FIELD("estop", r.estop, 0);
     RESULT_FIELD("estop_count", r.estop_count, 1);
     result_end();
 }
 
-static void dcmt_state_reply(crumbs_message_t *m, uint8_t mode,
-                             int16_t m1_pwm, int16_t m2_pwm, int16_t sp1, int16_t sp2,
-                             int16_t pos1, int16_t pos2, int16_t spd1, int16_t spd2,
-                             uint8_t brakes, uint8_t estop, uint8_t estop_count)
+static void dcmt_state_reply(crumbs_message_t *m, uint8_t mode, uint8_t flags,
+                             int16_t m1_pwm, int16_t m2_pwm, int32_t pos1, int32_t pos2,
+                             int16_t spd1, int16_t spd2, uint8_t estop_count)
 {
     crumbs_msg_init(m, DCMT_TYPE_ID, DCMT_OP_GET_STATE);
     crumbs_msg_add_u8(m, mode);
+    crumbs_msg_add_u8(m, flags);
     crumbs_msg_add_i16(m, m1_pwm);
     crumbs_msg_add_i16(m, m2_pwm);
-    crumbs_msg_add_i16(m, sp1);
-    crumbs_msg_add_i16(m, sp2);
-    crumbs_msg_add_i16(m, pos1);
-    crumbs_msg_add_i16(m, pos2);
+    crumbs_msg_add_i32(m, pos1);
+    crumbs_msg_add_i32(m, pos2);
     crumbs_msg_add_i16(m, spd1);
     crumbs_msg_add_i16(m, spd2);
-    crumbs_msg_add_u8(m, brakes);
-    crumbs_msg_add_u8(m, estop);
     if (crumbs_msg_add_u8(m, estop_count) != 0)
         die("dcmt state reply overflow");
     if (m->data_len != DCMT_STATE_FIXED_LEN)
         die("dcmt state reply length");
+}
+
+static void vec_dcmt_parse_setpoints(const crumbs_message_t *reply, uint8_t len)
+{
+    dcmt_setpoints_result_t r;
+    int rc = dcmt_parse_setpoints_payload(reply->data, len, &r);
+
+    parse_header("dcmt_parse_setpoints_payload", "DCMT_TYPE_ID", DCMT_TYPE_ID,
+                 "DCMT_OP_GET_SETPOINTS", DCMT_OP_GET_SETPOINTS, reply->data, len, rc);
+    if (rc != 0)
+        return;
+
+    result_begin();
+    RESULT_FIELD("pos_sp1", r.pos_sp1, 0);
+    RESULT_FIELD("pos_sp2", r.pos_sp2, 0);
+    RESULT_FIELD("spd_sp1", r.spd_sp1, 0);
+    RESULT_FIELD("spd_sp2", r.spd_sp2, 1);
+    result_end();
+}
+
+static void dcmt_setpoints_reply(crumbs_message_t *m, int32_t pos_sp1, int32_t pos_sp2,
+                                 int16_t spd_sp1, int16_t spd_sp2)
+{
+    crumbs_msg_init(m, DCMT_TYPE_ID, DCMT_OP_GET_SETPOINTS);
+    crumbs_msg_add_i32(m, pos_sp1);
+    crumbs_msg_add_i32(m, pos_sp2);
+    crumbs_msg_add_i16(m, spd_sp1);
+    if (crumbs_msg_add_i16(m, spd_sp2) != 0)
+        die("dcmt setpoints reply overflow");
+    if (m->data_len != DCMT_SETPOINTS_FIXED_LEN)
+        die("dcmt setpoints reply length");
 }
 
 static void vec_dcmt_parse_inputs(const crumbs_message_t *reply, uint8_t len)
@@ -922,26 +948,51 @@ static void emit_parse_vectors(void)
     crumbs_msg_add_u8(&m, 0xBB);
     vec_rlht_parse_state(&m, m.data_len);
 
-    /* DCMT GET_STATE: closed-speed, open-loop with sentinels, extremes, zero, short, empty. */
-    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, 100, -100, 500, -500, 1234, -1234, 60, -60, 0, 0, 3);
+    /* DCMT GET_STATE: closed-speed, open-loop braked and e-stopped with speed
+       sentinels, positions past i16, extremes, zero, short, empty. */
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, DCMT_FLAG_BRAKE2, 100, -100, 1234, -1234, 60, -60, 3);
     vec_dcmt_parse_state(&m, m.data_len);
-    dcmt_state_reply(&m, DCMT_MODE_OPEN_LOOP, 255, -255, BREAD_INVALID_I16, BREAD_INVALID_I16,
-                     0, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 0x03, 1, 1);
+    dcmt_state_reply(&m, DCMT_MODE_OPEN_LOOP, DCMT_FLAG_ESTOP | DCMT_FLAG_BRAKE1 | DCMT_FLAG_BRAKE2,
+                     255, -255, 0, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 1);
     vec_dcmt_parse_state(&m, m.data_len);
-    dcmt_state_reply(&m, DCMT_MODE_CLOSED_POSITION, INT16_MIN, INT16_MAX, INT16_MAX, INT16_MIN,
-                     INT16_MIN, INT16_MAX, -1, 1, 255, 255, 255);
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_POSITION, DCMT_FLAG_FAULT, 0, 0, 100000, -16777216, 0, 0, 0);
     vec_dcmt_parse_state(&m, m.data_len);
-    dcmt_state_reply(&m, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_POSITION, 0xFF, INT16_MIN, INT16_MAX,
+                     INT32_MIN, INT32_MAX, -1, 1, 255);
     vec_dcmt_parse_state(&m, m.data_len);
-    /* Every u8 field above 0x7F and distinct: catches i8 reads and swaps. */
-    dcmt_state_reply(&m, 0x80, 1, 2, 3, 4, 5, 6, 7, 8, 0x81, 0x82, 0x83);
+    dcmt_state_reply(&m, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    vec_dcmt_parse_state(&m, m.data_len);
+    /* Every u8 field above 0x7F and distinct, and each i32 with four distinct
+       bytes: catches i8 reads, swaps and byte order. */
+    dcmt_state_reply(&m, 0x80, 0x81, 1, 2, 0x01020304, -0x05060708, 7, 8, 0x83);
     vec_dcmt_parse_state(&m, m.data_len);
     vec_dcmt_parse_state(&m, (uint8_t)(m.data_len - 1));
     vec_dcmt_parse_state(&m, 0);
-    /* One trailing byte: dcmt_parse_state_payload() requires the exact length and rejects it. */
-    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, 100, -100, 500, -500, 1234, -1234, 60, -60, 0, 0, 3);
+    /* One trailing byte (20, the module major 3 length): dcmt_parse_state_payload()
+       requires the exact length and rejects it. */
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, DCMT_FLAG_BRAKE2, 100, -100, 1234, -1234, 60, -60, 3);
     crumbs_msg_add_u8(&m, 0xAA);
     vec_dcmt_parse_state(&m, m.data_len);
+
+    /* DCMT GET_SETPOINTS: position targets in range, past i16, the i32
+       extremes (a setpoint the firmware moved to the encoder), distinct
+       bytes, zero, short, empty, one trailing byte. */
+    dcmt_setpoints_reply(&m, 1234, -1234, 300, -300);
+    vec_dcmt_parse_setpoints(&m, m.data_len);
+    dcmt_setpoints_reply(&m, DCMT_POSITION_TARGET_MAX, -DCMT_POSITION_TARGET_MAX, DCMT_SPEED_TARGET_MAX,
+                         -DCMT_SPEED_TARGET_MAX);
+    vec_dcmt_parse_setpoints(&m, m.data_len);
+    dcmt_setpoints_reply(&m, INT32_MIN, INT32_MAX, INT16_MIN, INT16_MAX);
+    vec_dcmt_parse_setpoints(&m, m.data_len);
+    dcmt_setpoints_reply(&m, 0x01020304, -0x05060708, 0x0102, -0x0304);
+    vec_dcmt_parse_setpoints(&m, m.data_len);
+    dcmt_setpoints_reply(&m, 0, 0, 0, 0);
+    vec_dcmt_parse_setpoints(&m, m.data_len);
+    vec_dcmt_parse_setpoints(&m, (uint8_t)(m.data_len - 1));
+    vec_dcmt_parse_setpoints(&m, 0);
+    dcmt_setpoints_reply(&m, 1234, -1234, 300, -300);
+    crumbs_msg_add_u8(&m, 0xAA);
+    vec_dcmt_parse_setpoints(&m, m.data_len);
 
     /* DCMT GET_INPUTS: port 1 analog (the turbidity board, about 4.1 V and
        4.8 V at 10 bits), all four pins, none built, extremes, short, empty. */

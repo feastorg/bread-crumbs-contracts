@@ -30,6 +30,62 @@ If `GET_CAPS` fails:
 
 Generation mapping is informational only; runtime caps remain authoritative.
 
+## DCMT Module Major 4
+
+Contracts 0.14.0 set `DCMT_MODULE_VER_MAJOR` to 4 (#73). Encoder positions
+and position targets are 32-bit, so a long run no longer pins GET_STATE's
+position at ±32767.
+
+- **GET_STATE** (0x80) is 19 bytes:
+  `[mode:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32][spd1:i16][spd2:i16][estop_count:u8]`.
+  - `flags` (`DCMT_FLAG_*`) replaces `brakes` and `estop`: ESTOP 0x01,
+    BRAKE1 0x02, BRAKE2 0x04, FAULT 0x08. The ESTOP and FAULT bits match
+    `RLHT_FLAG_*`.
+  - `pos1`/`pos2` are the encoder counts and wrap modulo 2^32. A controller
+    that tracks travel over a long run takes the difference between polls
+    as `int32_t`.
+  - The setpoints moved to GET_SETPOINTS.
+- **GET_SETPOINTS** (0x83, through SET_REPLY like GET_STATE) is 12 bytes:
+  `[pos_sp1:i32][pos_sp2:i32][spd_sp1:i16][spd_sp2:i16]`.
+  - Both loops' stored setpoints, whatever the mode, always valid.
+  - That includes the setpoints the firmware moved itself: the hold follow,
+    and the zeroing on a fault or hold.
+  - The two replies are separate transactions, so a pair is not one
+    snapshot. Query GET_SETPOINTS after a command, or after GET_STATE's
+    mode or flags change, not at the poll rate.
+- **SET_SETPOINT** (0x04) has one form, 9 bytes: `[loop:u8][target1:i32][target2:i32]`.
+  - Position targets are ±`DCMT_POSITION_TARGET_MAX` (2^24 − 1) counts.
+    Speed targets are ±`DCMT_SPEED_TARGET_MAX` (32767) RPM.
+  - Firmware refuses a frame with either target out of range, or with an
+    undefined loop, with `BREAD_REFUSE_UNDEFINED_VALUE`, and stores nothing
+    for either motor. It refuses any other length with
+    `BREAD_REFUSE_MALFORMED`.
+  - `dcmt_send_set_setpoint()` takes `loop` in C and in Python.
+  - `DCMT_CAP_SETPOINT_LOOP` (bit 9) is retired, not reused.
+
+**Why the position range stops at 2^24.** The firmware's position loop
+(DCMotorServo) computes its error in `double`, which is a 32-bit float on
+AVR and exact only up to 2^24. Past that the loop cannot settle, and across
+the i32 wrap it would drive away. Once an encoder count is past
+±`DCMT_POSITION_TARGET_MAX`, no position target can be near the shaft until
+the board resets. At 4240 counts/s that is about 66 minutes of running.
+A re-zero op is tracked as #84.
+
+**What a controller has to change.**
+
+- Read `flags` in place of `brakes` and `estop`.
+- Read setpoints through GET_SETPOINTS.
+- Pass `loop` to `dcmt_send_set_setpoint()`.
+- Keep position targets inside the range.
+
+A major-1 GET_STATE was also 19 bytes, and `dcmt_state_unpack()` accepts a
+longer buffer, so the length alone does not keep an old controller from
+misreading the new reply. The guard is the module major: a controller
+built against 0.13.0 or earlier refuses major 4 firmware
+(`bread_check_module_compat()`), and one built against 0.14.0 refuses
+major 3. Move the controller's contracts pin and the DCMT firmware
+together. RLHT boards are unaffected.
+
 ## DCMT Module Major 3
 
 Contracts 0.13.0 set `DCMT_MODULE_VER_MAJOR` to 3. The DCMT speed loop now
@@ -144,17 +200,16 @@ silently not apply.
 
 ## DCMT Setpoints By Loop
 
-On firmware that advertises `DCMT_CAP_SETPOINT_LOOP`:
+Since module major 4, `SET_SETPOINT` always names its loop
+(`DCMT_PID_LOOP_POSITION` or `DCMT_PID_LOOP_SPEED`) and writes only that
+loop's setpoints, so both can be loaded before the mode. A switch into
+closed-loop speed starts from the speed setpoint. GET_SETPOINTS reads both
+loops back.
 
-- send position and speed targets with the 5-byte `SET_SETPOINT`
-  (`DCMT_PID_LOOP_POSITION` or `DCMT_PID_LOOP_SPEED`); each writes only its
-  own loop's setpoints, so both can be loaded before the mode;
-- the 4-byte form writes the position setpoints only;
-- a switch into closed-loop speed starts from the speed setpoint.
-
-Without the flag the 4-byte form writes both setpoints, so a position target
-becomes a speed request at the next switch to closed-loop speed. Set a speed
-target there only after entering speed mode.
+Under major 3, firmware that advertised `DCMT_CAP_SETPOINT_LOOP` took a
+5-byte form with i16 targets and wrote the 4-byte form into the position
+setpoints only; without the flag the 4-byte form wrote both, so a position
+target became a speed request at the next switch to closed-loop speed.
 
 ## DCMT Analog Inputs
 
@@ -206,9 +261,10 @@ On firmware that advertises `DCMT_CAP_FAULTS` or `RLHT_CAP_FAULTS`:
 
 On DCMT firmware that advertises `DCMT_CAP_ESTOP_HOLD`, a hardware e-stop
 leaves the board as a latched watchdog trip does: both brake flags set
-(visible in `brakes` in GET_STATE) and the position setpoints at the
-encoders. Motion commands and brake releases sent while `estop` is set
-are refused with `BREAD_REFUSE_ESTOP`. After the release nothing moves
+(`DCMT_FLAG_BRAKE1` and `DCMT_FLAG_BRAKE2` in GET_STATE, `brakes` before
+module major 4) and the position setpoints at the encoders (GET_SETPOINTS).
+Motion commands and brake releases sent while the e-stop is held
+(`DCMT_FLAG_ESTOP`) are refused with `BREAD_REFUSE_ESTOP`. After the release nothing moves
 until the controller sends `SET_BRAKE(0,0)`, then setpoints, then the
 mode, the same sequence that resumes after a watchdog trip is cleared.
 Until each brake is released or a new setpoint for that motor arrives, its
@@ -244,7 +300,8 @@ end the same way: after a stop, nothing moves or heats until the controller
 sends new commands.
 
 - **Signal line.** The e-stop pulls the slice's e-stop input low. The
-  firmware holds as above, `estop` reads 1 in GET_STATE and `estop_count`
+  firmware holds as above, the e-stop flag is set in GET_STATE
+  (`DCMT_FLAG_ESTOP`, `RLHT_FLAG_ESTOP`) and `estop_count`
   advances (on RLHT, with `RLHT_CAP_ESTOP_COUNT`). Some slice hardware may
   also cut actuator power from the same line; on hardware without that
   cut, the firmware hold is the only stop. Check the slice's documentation

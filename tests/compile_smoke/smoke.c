@@ -149,6 +149,20 @@ int bread_contracts_smoke(void)
         ok += (dcmt_parse_set_speed_ff_payload(ff_payload, DCMT_SET_SPEED_FF_PAYLOAD_LEN - 1, &ff) == -1) ? 0 : 1;
         ok += (dcmt_parse_set_speed_ff_payload(NULL, DCMT_SET_SPEED_FF_PAYLOAD_LEN, &ff) == -1) ? 0 : 1;
     }
+    /* DCMT per-motor encoder flags: bits 15 and 16, distinct from each other
+       and from every other DCMT flag and the reserved bits 9 and 14. */
+    {
+        const uint32_t others =
+            DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL | DCMT_CAP_CLOSED_LOOP_POSITION |
+            DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING | DCMT_CAP_CMD_WATCHDOG |
+            DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_ESTOP_HOLD | DCMT_CAP_REFUSES | ((uint32_t)1u << 9) |
+            DCMT_CAP_WATCHDOG_LEASE | DCMT_CAP_FAULTS | DCMT_CAP_INPUTS | DCMT_CAP_SPEED_FEEDFORWARD |
+            ((uint32_t)1u << 14) | DCMT_CAP_BASELINE_FLAGS;
+        ok += (DCMT_CAP_ENCODER_M1 == ((uint32_t)1u << 15)) ? 0 : 1;
+        ok += (DCMT_CAP_ENCODER_M2 == ((uint32_t)1u << 16)) ? 0 : 1;
+        ok += ((DCMT_CAP_ENCODER_M1 & DCMT_CAP_ENCODER_M2) == 0u) ? 0 : 1;
+        ok += (((DCMT_CAP_ENCODER_M1 | DCMT_CAP_ENCODER_M2) & others) == 0u) ? 0 : 1;
+    }
     /* Shared watchdog ops: build_reply/parse round-trip; short and NULL
        payloads rejected; caps flags outside both baseline sets. */
     {

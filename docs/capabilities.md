@@ -116,6 +116,13 @@ Flags:
   sets the speed loop's per-motor feedforward (`dcmt_ops.h`). Advertised
   only together with `DCMT_CAP_CLOSED_LOOP_SPEED`. Controllers must not
   send `SET_SPEED_FF` unless this flag is advertised
+- bit 14: proposed for the input window (#81)
+- bits 15 and 16: `DCMT_CAP_ENCODER_M1`, `DCMT_CAP_ENCODER_M2` — that
+  motor's encoder header is built as an encoder input, so GET_STATE's
+  `pos1` or `pos2` is its encoder count. Set from the build, independent
+  of the closed-loop flags: an open-loop build with one encoder advertises
+  that motor's bit only. Without it, that motor's position reads 0 and
+  means nothing
 
 Baseline flag set:
 

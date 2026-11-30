@@ -58,6 +58,12 @@
     `dcmt_parse_setpoints_payload()` and `DcmtSetpointsResult`.
 - `dcmt_parse_set_setpoint_payload()`, an exact-length SET_SETPOINT parser
   for the firmware.
+- `DCMT_CAP_ENCODER_M1` (bit 15) and `DCMT_CAP_ENCODER_M2` (bit 16): that
+  motor's encoder header is built as an encoder input, so GET_STATE's
+  `pos1` or `pos2` is its count. Set from the build, independent of the
+  closed-loop flags, so an open-loop build with one encoder advertises that
+  motor's bit only. Without it, that motor's position reads 0. Bit 14 stays
+  free for the input window (#81).
 - Python `_wire.i32()`, the i32 range check.
 
 ## [0.13.0] - 2026-11-06

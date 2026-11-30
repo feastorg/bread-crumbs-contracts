@@ -298,6 +298,8 @@ static void emit_constants(void)
     CONST(DCMT_CAP_FAULTS);
     CONST(DCMT_CAP_INPUTS);
     CONST(DCMT_CAP_SPEED_FEEDFORWARD);
+    CONST(DCMT_CAP_ENCODER_M1);
+    CONST(DCMT_CAP_ENCODER_M2);
     CONST(DCMT_CAP_BASELINE_FLAGS);
 
     fprintf(g_out, "\n  },\n");

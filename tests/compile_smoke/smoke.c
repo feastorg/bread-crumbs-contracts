@@ -27,9 +27,10 @@ int bread_contracts_smoke(void)
     ok += (DCMT_PWM_MAX == 255 && DCMT_PWM_MAX <= INT16_MAX) ? 0 : 1;
 
     ok += (bread_check_crumbs_compat((uint16_t)BREAD_MIN_CRUMBS_VERSION) == 0) ? 0 : 1;
-    /* DCMT major 3: the SET_PID speed gains changed units in 0.13.0 (major 2:
-       the SET_PID layout changed in 0.7.0). */
-    ok += (DCMT_MODULE_VER_MAJOR == 3 && RLHT_MODULE_VER_MAJOR == 1) ? 0 : 1;
+    /* DCMT major 4: i32 positions, GET_STATE flags and GET_SETPOINTS in
+       0.14.0 (major 3: the SET_PID speed gains changed units in 0.13.0;
+       major 2: the SET_PID layout changed in 0.7.0). */
+    ok += (DCMT_MODULE_VER_MAJOR == 4 && RLHT_MODULE_VER_MAJOR == 1) ? 0 : 1;
     ok += (bread_check_module_compat(1, 2, 1, 1) == 0) ? 0 : 1;
     ok += (bread_check_module_compat(2, 0, 1, 0) == -1) ? 0 : 1;
     /* The major alone decides: an older or newer minor is compatible. */
@@ -44,13 +45,57 @@ int bread_contracts_smoke(void)
         dcmt_state_result_t dcmt_state;
         dcmt_payload[DCMT_STATE_OFF_MODE] = DCMT_MODE_OPEN_LOOP;
         dcmt_payload[DCMT_STATE_OFF_M1_PWM] = 0x2A; /* 42 LE */
-        dcmt_payload[DCMT_STATE_OFF_BRAKES] = 0x01;
+        dcmt_payload[DCMT_STATE_OFF_FLAGS] = DCMT_FLAG_BRAKE1;
+        dcmt_payload[DCMT_STATE_OFF_POS1] = 0x00; /* 16777216 (2^24) LE: past i16 */
+        dcmt_payload[DCMT_STATE_OFF_POS1 + 3] = 0x01;
         ok += (dcmt_parse_state_payload(dcmt_payload, DCMT_STATE_FIXED_LEN, &dcmt_state) == 0) ? 0 : 1;
         ok += (dcmt_state.mode == DCMT_MODE_OPEN_LOOP) ? 0 : 1;
         ok += (dcmt_state.m1_pwm == 42) ? 0 : 1;
-        ok += (dcmt_state.brakes == 0x01) ? 0 : 1;
+        ok += (dcmt_state.flags == DCMT_FLAG_BRAKE1) ? 0 : 1;
+        ok += (dcmt_state.pos1 == 16777216 && dcmt_state.pos2 == 0) ? 0 : 1;
         ok += (dcmt_parse_state_payload(dcmt_payload, DCMT_STATE_FIXED_LEN - 1, &dcmt_state) == -1) ? 0 : 1;
+        ok += (dcmt_parse_state_payload(dcmt_payload, DCMT_STATE_FIXED_LEN + 1, &dcmt_state) == -1) ? 0 : 1;
         ok += (dcmt_parse_state_payload(NULL, DCMT_STATE_FIXED_LEN, &dcmt_state) == -1) ? 0 : 1;
+        /* The flags are distinct bits, ESTOP and FAULT where RLHT has them. */
+        ok += ((DCMT_FLAG_ESTOP | DCMT_FLAG_BRAKE1 | DCMT_FLAG_BRAKE2 | DCMT_FLAG_FAULT) == 0x0F &&
+               DCMT_FLAG_ESTOP == RLHT_FLAG_ESTOP)
+                  ? 0
+                  : 1;
+    }
+    /* DCMT GET_SETPOINTS: an opcode of its own and the exact-length parser
+       rule. SET_SETPOINT: one 9-byte form, i32 targets, and target ranges
+       that fit the firmware's float position loop and the i16 speed
+       setpoints. */
+    {
+        uint8_t sp_payload[DCMT_SETPOINTS_FIXED_LEN] = {0};
+        uint8_t ss_payload[DCMT_SET_SETPOINT_PAYLOAD_LEN] = {0};
+        dcmt_setpoints_result_t sp;
+        dcmt_set_setpoint_t ss;
+        ok += (DCMT_OP_GET_SETPOINTS == 0x83 && DCMT_OP_GET_SETPOINTS != DCMT_OP_GET_INPUTS) ? 0 : 1;
+        sp_payload[DCMT_SETPOINTS_OFF_POS_SP2] = 0xFF; /* -1 LE */
+        sp_payload[DCMT_SETPOINTS_OFF_POS_SP2 + 1] = 0xFF;
+        sp_payload[DCMT_SETPOINTS_OFF_POS_SP2 + 2] = 0xFF;
+        sp_payload[DCMT_SETPOINTS_OFF_POS_SP2 + 3] = 0xFF;
+        sp_payload[DCMT_SETPOINTS_OFF_SPD_SP1] = 0x2C; /* 300 LE */
+        sp_payload[DCMT_SETPOINTS_OFF_SPD_SP1 + 1] = 0x01;
+        ok += (dcmt_parse_setpoints_payload(sp_payload, DCMT_SETPOINTS_FIXED_LEN, &sp) == 0) ? 0 : 1;
+        ok += (sp.pos_sp1 == 0 && sp.pos_sp2 == -1 && sp.spd_sp1 == 300 && sp.spd_sp2 == 0) ? 0 : 1;
+        ok += (dcmt_parse_setpoints_payload(sp_payload, DCMT_SETPOINTS_FIXED_LEN - 1, &sp) == -1) ? 0 : 1;
+        ok += (dcmt_parse_setpoints_payload(NULL, DCMT_SETPOINTS_FIXED_LEN, &sp) == -1) ? 0 : 1;
+
+        ok += (DCMT_POSITION_TARGET_MAX == (1L << 24) - 1 && DCMT_SPEED_TARGET_MAX == INT16_MAX) ? 0 : 1;
+        ss_payload[0] = DCMT_PID_LOOP_POSITION;
+        ss_payload[1] = 0xFF; /* DCMT_POSITION_TARGET_MAX LE */
+        ss_payload[2] = 0xFF;
+        ss_payload[3] = 0xFF;
+        ok += (dcmt_parse_set_setpoint_payload(ss_payload, DCMT_SET_SETPOINT_PAYLOAD_LEN, &ss) == 0) ? 0 : 1;
+        ok += (ss.loop == DCMT_PID_LOOP_POSITION && ss.target1 == DCMT_POSITION_TARGET_MAX && ss.target2 == 0)
+                  ? 0
+                  : 1;
+        /* The old 4- and 5-byte forms are refused. */
+        ok += (dcmt_parse_set_setpoint_payload(ss_payload, 4, &ss) == -1) ? 0 : 1;
+        ok += (dcmt_parse_set_setpoint_payload(ss_payload, 5, &ss) == -1) ? 0 : 1;
+        ok += (dcmt_parse_set_setpoint_payload(NULL, DCMT_SET_SETPOINT_PAYLOAD_LEN, &ss) == -1) ? 0 : 1;
     }
     /* DCMT GET_INPUTS: an opcode of its own, a cap bit outside every other
        DCMT flag, and the same exact-length parser rule as GET_STATE. */
@@ -63,7 +108,7 @@ int bread_contracts_smoke(void)
                 (DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL | DCMT_CAP_CLOSED_LOOP_POSITION |
                  DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING | DCMT_CAP_CMD_WATCHDOG |
                  DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_ESTOP_HOLD | DCMT_CAP_REFUSES |
-                 DCMT_CAP_SETPOINT_LOOP | DCMT_CAP_WATCHDOG_LEASE | DCMT_CAP_FAULTS |
+                 ((uint32_t)1u << 9) /* reserved */ | DCMT_CAP_WATCHDOG_LEASE | DCMT_CAP_FAULTS |
                  DCMT_CAP_BASELINE_FLAGS)) == 0u)
                   ? 0
                   : 1;
@@ -87,7 +132,7 @@ int bread_contracts_smoke(void)
                 (DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL | DCMT_CAP_CLOSED_LOOP_POSITION |
                  DCMT_CAP_CLOSED_LOOP_SPEED | DCMT_CAP_PID_TUNING | DCMT_CAP_CMD_WATCHDOG |
                  DCMT_CAP_CLEAR_WATCHDOG_TRIP | DCMT_CAP_ESTOP_HOLD | DCMT_CAP_REFUSES |
-                 DCMT_CAP_SETPOINT_LOOP | DCMT_CAP_WATCHDOG_LEASE | DCMT_CAP_FAULTS |
+                 ((uint32_t)1u << 9) /* reserved */ | DCMT_CAP_WATCHDOG_LEASE | DCMT_CAP_FAULTS |
                  DCMT_CAP_INPUTS | DCMT_CAP_BASELINE_FLAGS)) == 0u)
                   ? 0
                   : 1;

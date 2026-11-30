@@ -85,7 +85,7 @@
     "RLHT_STATE_OFF_ESTOP_COUNT": 19,
     "RLHT_CAP_BASELINE_FLAGS": 63,
     "DCMT_TYPE_ID": 2,
-    "DCMT_MODULE_VER_MAJOR": 3,
+    "DCMT_MODULE_VER_MAJOR": 4,
     "DCMT_MODULE_VER_MINOR": 0,
     "DCMT_MODULE_VER_PATCH": 0,
     "DCMT_OP_SET_OPEN_LOOP": 1,
@@ -96,7 +96,10 @@
     "DCMT_OP_SET_SPEED_FF": 6,
     "DCMT_OP_GET_STATE": 128,
     "DCMT_OP_GET_INPUTS": 129,
+    "DCMT_OP_GET_SETPOINTS": 131,
     "DCMT_PWM_MAX": 255,
+    "DCMT_POSITION_TARGET_MAX": 16777215,
+    "DCMT_SPEED_TARGET_MAX": 32767,
     "DCMT_SET_PID_PAYLOAD_LEN": 13,
     "DCMT_SET_SPEED_FF_OFF_STATIC1": 0,
     "DCMT_SET_SPEED_FF_OFF_RPM_PER_PWM1": 1,
@@ -106,25 +109,30 @@
     "DCMT_SET_SPEED_FF_OFF_TRIM2": 7,
     "DCMT_SET_SPEED_FF_PAYLOAD_LEN": 8,
     "DCMT_SPEED_FF_TRIM_UNBOUNDED": 255,
-    "DCMT_SET_SETPOINT_PAYLOAD_LEN": 4,
-    "DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN": 5,
+    "DCMT_SET_SETPOINT_PAYLOAD_LEN": 9,
     "DCMT_FAULT_M1_STALL": 1,
     "DCMT_FAULT_M2_STALL": 2,
     "DCMT_PID_LOOP_POSITION": 1,
     "DCMT_PID_LOOP_SPEED": 2,
     "DCMT_STATE_OFF_MODE": 0,
-    "DCMT_STATE_OFF_M1_PWM": 1,
-    "DCMT_STATE_OFF_M2_PWM": 3,
-    "DCMT_STATE_OFF_SP1": 5,
-    "DCMT_STATE_OFF_SP2": 7,
-    "DCMT_STATE_OFF_POS1": 9,
-    "DCMT_STATE_OFF_POS2": 11,
-    "DCMT_STATE_OFF_SPD1": 13,
-    "DCMT_STATE_OFF_SPD2": 15,
-    "DCMT_STATE_OFF_BRAKES": 17,
-    "DCMT_STATE_OFF_ESTOP": 18,
-    "DCMT_STATE_OFF_ESTOP_COUNT": 19,
-    "DCMT_STATE_FIXED_LEN": 20,
+    "DCMT_STATE_OFF_FLAGS": 1,
+    "DCMT_STATE_OFF_M1_PWM": 2,
+    "DCMT_STATE_OFF_M2_PWM": 4,
+    "DCMT_STATE_OFF_POS1": 6,
+    "DCMT_STATE_OFF_POS2": 10,
+    "DCMT_STATE_OFF_SPD1": 14,
+    "DCMT_STATE_OFF_SPD2": 16,
+    "DCMT_STATE_OFF_ESTOP_COUNT": 18,
+    "DCMT_STATE_FIXED_LEN": 19,
+    "DCMT_FLAG_ESTOP": 1,
+    "DCMT_FLAG_BRAKE1": 2,
+    "DCMT_FLAG_BRAKE2": 4,
+    "DCMT_FLAG_FAULT": 8,
+    "DCMT_SETPOINTS_OFF_POS_SP1": 0,
+    "DCMT_SETPOINTS_OFF_POS_SP2": 4,
+    "DCMT_SETPOINTS_OFF_SPD_SP1": 8,
+    "DCMT_SETPOINTS_OFF_SPD_SP2": 10,
+    "DCMT_SETPOINTS_FIXED_LEN": 12,
     "DCMT_INPUTS_OFF_VALID": 0,
     "DCMT_INPUTS_OFF_BITS": 1,
     "DCMT_INPUTS_OFF_P1A": 2,
@@ -151,7 +159,6 @@
     "DCMT_CAP_CLEAR_WATCHDOG_TRIP": 64,
     "DCMT_CAP_ESTOP_HOLD": 128,
     "DCMT_CAP_REFUSES": 256,
-    "DCMT_CAP_SETPOINT_LOOP": 512,
     "DCMT_CAP_WATCHDOG_LEASE": 1024,
     "DCMT_CAP_FAULTS": 2048,
     "DCMT_CAP_INPUTS": 4096,
@@ -584,30 +591,57 @@
     },
     {
       "name": "dcmt_send_set_setpoint",
-      "args": {"target1": 100, "target2": -100},
+      "args": {"loop": 1, "target1": 1234, "target2": -1234},
       "type_id_name": "DCMT_TYPE_ID",
       "type_id": 2,
       "opcode_name": "DCMT_OP_SET_SETPOINT",
       "opcode": 4,
-      "payload": "64009cff"
+      "payload": "01d20400002efbffff"
     },
     {
       "name": "dcmt_send_set_setpoint",
-      "args": {"target1": 0, "target2": 0},
+      "args": {"loop": 2, "target1": 300, "target2": -300},
       "type_id_name": "DCMT_TYPE_ID",
       "type_id": 2,
       "opcode_name": "DCMT_OP_SET_SETPOINT",
       "opcode": 4,
-      "payload": "00000000"
+      "payload": "022c010000d4feffff"
     },
     {
       "name": "dcmt_send_set_setpoint",
-      "args": {"target1": -32768, "target2": 32767},
+      "args": {"loop": 1, "target1": 16777215, "target2": -16777215},
       "type_id_name": "DCMT_TYPE_ID",
       "type_id": 2,
       "opcode_name": "DCMT_OP_SET_SETPOINT",
       "opcode": 4,
-      "payload": "0080ff7f"
+      "payload": "01ffffff00010000ff"
+    },
+    {
+      "name": "dcmt_send_set_setpoint",
+      "args": {"loop": 1, "target1": 74565, "target2": -1056816},
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_SET_SETPOINT",
+      "opcode": 4,
+      "payload": "0145230100d0dfefff"
+    },
+    {
+      "name": "dcmt_send_set_setpoint",
+      "args": {"loop": 0, "target1": 0, "target2": 0},
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_SET_SETPOINT",
+      "opcode": 4,
+      "payload": "000000000000000000"
+    },
+    {
+      "name": "dcmt_send_set_setpoint",
+      "args": {"loop": 255, "target1": -2147483648, "target2": 2147483647},
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_SET_SETPOINT",
+      "opcode": 4,
+      "payload": "ff00000080ffffff7f"
     },
     {
       "name": "dcmt_send_set_pid",
@@ -727,42 +761,6 @@
       "payload": ""
     },
     {
-      "name": "dcmt_send_set_setpoint_loop",
-      "args": {"loop": 1, "target1": 1234, "target2": -1234},
-      "type_id_name": "DCMT_TYPE_ID",
-      "type_id": 2,
-      "opcode_name": "DCMT_OP_SET_SETPOINT",
-      "opcode": 4,
-      "payload": "01d2042efb"
-    },
-    {
-      "name": "dcmt_send_set_setpoint_loop",
-      "args": {"loop": 2, "target1": 30, "target2": -30},
-      "type_id_name": "DCMT_TYPE_ID",
-      "type_id": 2,
-      "opcode_name": "DCMT_OP_SET_SETPOINT",
-      "opcode": 4,
-      "payload": "021e00e2ff"
-    },
-    {
-      "name": "dcmt_send_set_setpoint_loop",
-      "args": {"loop": 0, "target1": 0, "target2": 0},
-      "type_id_name": "DCMT_TYPE_ID",
-      "type_id": 2,
-      "opcode_name": "DCMT_OP_SET_SETPOINT",
-      "opcode": 4,
-      "payload": "0000000000"
-    },
-    {
-      "name": "dcmt_send_set_setpoint_loop",
-      "args": {"loop": 255, "target1": -32768, "target2": 32767},
-      "type_id_name": "DCMT_TYPE_ID",
-      "type_id": 2,
-      "opcode_name": "DCMT_OP_SET_SETPOINT",
-      "opcode": 4,
-      "payload": "ff0080ff7f"
-    },
-    {
       "name": "dcmt_send_set_watchdog_lease",
       "args": {"timeout_ms": 5000, "flags": 1},
       "type_id_name": "DCMT_TYPE_ID",
@@ -851,6 +849,15 @@
       "opcode_name": "CRUMBS_CMD_SET_REPLY",
       "opcode": 254,
       "payload": "81"
+    },
+    {
+      "name": "dcmt_query_setpoints",
+      "args": {},
+      "type_id_name": "CRUMBS_TYPE_ID_ANY",
+      "type_id": 0,
+      "opcode_name": "CRUMBS_CMD_SET_REPLY",
+      "opcode": 254,
+      "payload": "83"
     }
   ],
   "parse": [
@@ -1080,20 +1087,17 @@
       "type_id": 2,
       "opcode_name": "DCMT_OP_GET_STATE",
       "opcode": 128,
-      "payload": "0264009cfff4010cfed2042efb3c00c4ff000003",
+      "payload": "020464009cffd20400002efbffff3c00c4ff03",
       "rc": 0,
       "result": {
         "mode": 2,
+        "flags": 4,
         "m1_pwm": 100,
         "m2_pwm": -100,
-        "sp1": 500,
-        "sp2": -500,
         "pos1": 1234,
         "pos2": -1234,
         "spd1": 60,
         "spd2": -60,
-        "brakes": 0,
-        "estop": 0,
         "estop_count": 3
       }
     },
@@ -1103,20 +1107,17 @@
       "type_id": 2,
       "opcode_name": "DCMT_OP_GET_STATE",
       "opcode": 128,
-      "payload": "00ff0001ff008000800000000000800080030101",
+      "payload": "0007ff0001ff00000000000000000080008001",
       "rc": 0,
       "result": {
         "mode": 0,
+        "flags": 7,
         "m1_pwm": 255,
         "m2_pwm": -255,
-        "sp1": -32768,
-        "sp2": -32768,
         "pos1": 0,
         "pos2": 0,
         "spd1": -32768,
         "spd2": -32768,
-        "brakes": 3,
-        "estop": 1,
         "estop_count": 1
       }
     },
@@ -1126,43 +1127,17 @@
       "type_id": 2,
       "opcode_name": "DCMT_OP_GET_STATE",
       "opcode": 128,
-      "payload": "010080ff7fff7f00800080ff7fffff0100ffffff",
+      "payload": "010800000000a0860100000000ff0000000000",
       "rc": 0,
       "result": {
         "mode": 1,
-        "m1_pwm": -32768,
-        "m2_pwm": 32767,
-        "sp1": 32767,
-        "sp2": -32768,
-        "pos1": -32768,
-        "pos2": 32767,
-        "spd1": -1,
-        "spd2": 1,
-        "brakes": 255,
-        "estop": 255,
-        "estop_count": 255
-      }
-    },
-    {
-      "name": "dcmt_parse_state_payload",
-      "type_id_name": "DCMT_TYPE_ID",
-      "type_id": 2,
-      "opcode_name": "DCMT_OP_GET_STATE",
-      "opcode": 128,
-      "payload": "0000000000000000000000000000000000000000",
-      "rc": 0,
-      "result": {
-        "mode": 0,
+        "flags": 8,
         "m1_pwm": 0,
         "m2_pwm": 0,
-        "sp1": 0,
-        "sp2": 0,
-        "pos1": 0,
-        "pos2": 0,
+        "pos1": 100000,
+        "pos2": -16777216,
         "spd1": 0,
         "spd2": 0,
-        "brakes": 0,
-        "estop": 0,
         "estop_count": 0
       }
     },
@@ -1172,20 +1147,57 @@
       "type_id": 2,
       "opcode_name": "DCMT_OP_GET_STATE",
       "opcode": 128,
-      "payload": "8001000200030004000500060007000800818283",
+      "payload": "01ff0080ff7f00000080ffffff7fffff0100ff",
+      "rc": 0,
+      "result": {
+        "mode": 1,
+        "flags": 255,
+        "m1_pwm": -32768,
+        "m2_pwm": 32767,
+        "pos1": -2147483648,
+        "pos2": 2147483647,
+        "spd1": -1,
+        "spd2": 1,
+        "estop_count": 255
+      }
+    },
+    {
+      "name": "dcmt_parse_state_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_STATE",
+      "opcode": 128,
+      "payload": "00000000000000000000000000000000000000",
+      "rc": 0,
+      "result": {
+        "mode": 0,
+        "flags": 0,
+        "m1_pwm": 0,
+        "m2_pwm": 0,
+        "pos1": 0,
+        "pos2": 0,
+        "spd1": 0,
+        "spd2": 0,
+        "estop_count": 0
+      }
+    },
+    {
+      "name": "dcmt_parse_state_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_STATE",
+      "opcode": 128,
+      "payload": "80810100020004030201f8f8f9fa0700080083",
       "rc": 0,
       "result": {
         "mode": 128,
+        "flags": 129,
         "m1_pwm": 1,
         "m2_pwm": 2,
-        "sp1": 3,
-        "sp2": 4,
-        "pos1": 5,
-        "pos2": 6,
+        "pos1": 16909060,
+        "pos2": -84281096,
         "spd1": 7,
         "spd2": 8,
-        "brakes": 129,
-        "estop": 130,
         "estop_count": 131
       }
     },
@@ -1195,7 +1207,7 @@
       "type_id": 2,
       "opcode_name": "DCMT_OP_GET_STATE",
       "opcode": 128,
-      "payload": "80010002000300040005000600070008008182",
+      "payload": "80810100020004030201f8f8f9fa07000800",
       "rc": -1,
       "result": null
     },
@@ -1215,7 +1227,112 @@
       "type_id": 2,
       "opcode_name": "DCMT_OP_GET_STATE",
       "opcode": 128,
-      "payload": "0264009cfff4010cfed2042efb3c00c4ff000003aa",
+      "payload": "020464009cffd20400002efbffff3c00c4ff03aa",
+      "rc": -1,
+      "result": null
+    },
+    {
+      "name": "dcmt_parse_setpoints_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_SETPOINTS",
+      "opcode": 131,
+      "payload": "d20400002efbffff2c01d4fe",
+      "rc": 0,
+      "result": {
+        "pos_sp1": 1234,
+        "pos_sp2": -1234,
+        "spd_sp1": 300,
+        "spd_sp2": -300
+      }
+    },
+    {
+      "name": "dcmt_parse_setpoints_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_SETPOINTS",
+      "opcode": 131,
+      "payload": "ffffff00010000ffff7f0180",
+      "rc": 0,
+      "result": {
+        "pos_sp1": 16777215,
+        "pos_sp2": -16777215,
+        "spd_sp1": 32767,
+        "spd_sp2": -32767
+      }
+    },
+    {
+      "name": "dcmt_parse_setpoints_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_SETPOINTS",
+      "opcode": 131,
+      "payload": "00000080ffffff7f0080ff7f",
+      "rc": 0,
+      "result": {
+        "pos_sp1": -2147483648,
+        "pos_sp2": 2147483647,
+        "spd_sp1": -32768,
+        "spd_sp2": 32767
+      }
+    },
+    {
+      "name": "dcmt_parse_setpoints_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_SETPOINTS",
+      "opcode": 131,
+      "payload": "04030201f8f8f9fa0201fcfc",
+      "rc": 0,
+      "result": {
+        "pos_sp1": 16909060,
+        "pos_sp2": -84281096,
+        "spd_sp1": 258,
+        "spd_sp2": -772
+      }
+    },
+    {
+      "name": "dcmt_parse_setpoints_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_SETPOINTS",
+      "opcode": 131,
+      "payload": "000000000000000000000000",
+      "rc": 0,
+      "result": {
+        "pos_sp1": 0,
+        "pos_sp2": 0,
+        "spd_sp1": 0,
+        "spd_sp2": 0
+      }
+    },
+    {
+      "name": "dcmt_parse_setpoints_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_SETPOINTS",
+      "opcode": 131,
+      "payload": "0000000000000000000000",
+      "rc": -1,
+      "result": null
+    },
+    {
+      "name": "dcmt_parse_setpoints_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_SETPOINTS",
+      "opcode": 131,
+      "payload": "",
+      "rc": -1,
+      "result": null
+    },
+    {
+      "name": "dcmt_parse_setpoints_payload",
+      "type_id_name": "DCMT_TYPE_ID",
+      "type_id": 2,
+      "opcode_name": "DCMT_OP_GET_SETPOINTS",
+      "opcode": 131,
+      "payload": "d20400002efbffff2c01d4feaa",
       "rc": -1,
       "result": null
     },
@@ -1691,11 +1808,11 @@
       "type_id": 2,
       "opcode_name": "BREAD_OP_GET_VERSION",
       "opcode": 0,
-      "payload": "b004030000",
+      "payload": "b004040000",
       "rc": 0,
       "result": {
         "crumbs_ver": 1200,
-        "mod_major": 3,
+        "mod_major": 4,
         "mod_minor": 0,
         "mod_patch": 0
       }
@@ -1756,11 +1873,11 @@
       "type_id": 2,
       "opcode_name": "BREAD_OP_GET_VERSION",
       "opcode": 0,
-      "payload": "7805030000aa",
+      "payload": "7805040000aa",
       "rc": 0,
       "result": {
         "crumbs_ver": 1400,
-        "mod_major": 3,
+        "mod_major": 4,
         "mod_minor": 0,
         "mod_patch": 0
       }

@@ -55,6 +55,7 @@ def test_every_parser_has_short_and_over_long_vectors() -> None:
             rejects_trailing_byte.add(name)
     assert rejects_trailing_byte == {
         "dcmt_parse_state_payload",
+        "dcmt_parse_setpoints_payload",
         "dcmt_parse_inputs_payload",
         "bread_watchdog_parse_payload",
     }

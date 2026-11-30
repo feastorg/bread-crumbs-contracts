@@ -32,15 +32,23 @@ extern "C"
     X(DCMT_OP_SET_OPEN_LOOP, 0x01) /* dcmt_set_open_loop, 4 bytes */     \
     X(DCMT_OP_SET_BRAKE, 0x02)     /* dcmt_set_brake, 2 bytes */         \
     X(DCMT_OP_SET_MODE, 0x03)      /* dcmt_set_mode, 1 byte */           \
-    X(DCMT_OP_SET_SETPOINT, 0x04)  /* dcmt_set_setpoint, 4 bytes */      \
+    X(DCMT_OP_SET_SETPOINT, 0x04)  /* dcmt_set_setpoint, 9 bytes */      \
     X(DCMT_OP_SET_PID, 0x05)       /* dcmt_set_pid, 13 bytes */          \
     X(DCMT_OP_SET_SPEED_FF, 0x06)  /* dcmt_set_speed_ff, 8 bytes */      \
-    X(DCMT_OP_GET_STATE, 0x80)     /* reply dcmt_state, 20 bytes */      \
-    X(DCMT_OP_GET_INPUTS, 0x81)    /* reply dcmt_inputs, 10 bytes */
+    X(DCMT_OP_GET_STATE, 0x80)     /* reply dcmt_state, 19 bytes */      \
+    X(DCMT_OP_GET_INPUTS, 0x81)    /* reply dcmt_inputs, 10 bytes */     \
+    X(DCMT_OP_GET_SETPOINTS, 0x83) /* reply dcmt_setpoints, 12 bytes */
 CRUMBS_DEFINE_FAMILY(DCMT, 0x02, DCMT_OPS)
 BREAD_CHECK_FAMILY_OPS(DCMT, DCMT_OPS)
 
-/* Major 3 since contracts 0.13.0: SET_PID's DCMT_PID_LOOP_SPEED gains keep
+/* Major 4 since contracts 0.14.0 (#73): encoder positions and position
+   targets are 32-bit. GET_STATE is 19 bytes, with i32 positions and a flags
+   byte in place of brakes and estop, and no setpoints; GET_SETPOINTS reports
+   both loops' setpoints; SET_SETPOINT has one 9-byte form with i32 targets,
+   and DCMT_CAP_SETPOINT_LOOP is retired. A major-1 GET_STATE was also 19
+   bytes, so a controller tells the two apart by the module major
+   (bread_check_module_compat()), not by the length.
+   Major 3 since contracts 0.13.0: SET_PID's DCMT_PID_LOOP_SPEED gains keep
    their layout but are read in new units (kp PWM per RPM of speed error, ki
    PWM per RPM-second, kd ignored), as the speed loop now drives PWM
    directly. Reinterpreting a payload is a breaking change
@@ -49,7 +57,7 @@ BREAD_CHECK_FAMILY_OPS(DCMT, DCMT_OPS)
    Major 2 since contracts 0.7.0: SET_PID changed layout (u16 gains x1000
    and a loop selector) and GET_STATE gained estop_count. A controller
    built for one major refuses firmware reporting another. */
-#define DCMT_MODULE_VER_MAJOR 3
+#define DCMT_MODULE_VER_MAJOR 4
 #define DCMT_MODULE_VER_MINOR 0
 #define DCMT_MODULE_VER_PATCH 0
 
@@ -70,33 +78,37 @@ CRUMBS_DEFINE_PAYLOAD(dcmt_set_brake, 2, DCMT_SET_BRAKE_FIELDS)
 CRUMBS_DEFINE_PAYLOAD(dcmt_set_mode, 1, DCMT_SET_MODE_FIELDS)
 
 /*
- * SET_SETPOINT: [target1:i16][target2:i16], or, on firmware that advertises
- * DCMT_CAP_SETPOINT_LOOP, [loop:u8][target1:i16][target2:i16].
+ * SET_SETPOINT (9 bytes): [loop:u8][target1:i32][target2:i32]
  *
- * The 5-byte form writes only the named loop's setpoints, loop being
- * DCMT_PID_LOOP_POSITION (counts) or DCMT_PID_LOOP_SPEED (RPM, only when
- * DCMT_CAP_CLOSED_LOOP_SPEED is advertised). With the capability the 4-byte
- * form writes the position setpoints only; without it, firmware writes the
- * targets into both the position and the speed setpoint, so a position
- * target becomes a speed request at the next switch to closed-loop speed
- * (feastorg/Slice_DCMT#57). Firmware with the capability refuses any other
- * length with BREAD_REFUSE_MALFORMED and an undefined loop with
- * BREAD_REFUSE_UNDEFINED_VALUE, and stores nothing. A switch into
- * closed-loop speed starts from the speed setpoint, never from a position
- * target. Send the 5-byte form only when the capability is advertised.
+ * Writes the named loop's setpoints only, loop being DCMT_PID_LOOP_POSITION
+ * (encoder counts) or DCMT_PID_LOOP_SPEED (RPM, only when
+ * DCMT_CAP_CLOSED_LOOP_SPEED is advertised); the other loop keeps its
+ * setpoints. A switch into closed-loop speed starts from the speed
+ * setpoint, never from a position target.
+ *
+ * Position targets are -DCMT_POSITION_TARGET_MAX to DCMT_POSITION_TARGET_MAX
+ * and speed targets -DCMT_SPEED_TARGET_MAX to DCMT_SPEED_TARGET_MAX,
+ * inclusive. The position range is where the firmware's position loop is
+ * exact: DCMotorServo computes its error in double, a 32-bit float on AVR,
+ * which holds every integer up to 2^24 and no further.
+ *
+ * Firmware refuses a payload of any other length with
+ * BREAD_REFUSE_MALFORMED, and an undefined loop or either target out of
+ * range with BREAD_REFUSE_UNDEFINED_VALUE; a refused frame stores nothing,
+ * for either motor.
+ *
+ * Until module major 3 the payload was [target1:i16][target2:i16], or
+ * [loop:u8][target1:i16][target2:i16] behind DCMT_CAP_SETPOINT_LOOP.
  */
-#define DCMT_SET_SETPOINT_FIELDS(X) X(i16, target1) X(i16, target2)
-CRUMBS_DEFINE_PAYLOAD(dcmt_set_setpoint, 4, DCMT_SET_SETPOINT_FIELDS)
+#define DCMT_SET_SETPOINT_FIELDS(X) X(u8, loop) X(i32, target1) X(i32, target2)
+CRUMBS_DEFINE_PAYLOAD(dcmt_set_setpoint, 9, DCMT_SET_SETPOINT_FIELDS)
 
-#define DCMT_SET_SETPOINT_LOOP_FIELDS(X) X(u8, loop) X(i16, target1) X(i16, target2)
-CRUMBS_DEFINE_PAYLOAD(dcmt_set_setpoint_loop, 5, DCMT_SET_SETPOINT_LOOP_FIELDS)
-
-#define DCMT_SET_SETPOINT_PAYLOAD_LEN 4
-#define DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN 5
+#define DCMT_SET_SETPOINT_PAYLOAD_LEN 9
 CRUMBS_STATIC_ASSERT(DCMT_SET_SETPOINT_PAYLOAD_LEN == dcmt_set_setpoint_wire_size,
                      "DCMT_SET_SETPOINT_PAYLOAD_LEN must equal the dcmt_set_setpoint field list");
-CRUMBS_STATIC_ASSERT(DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN == dcmt_set_setpoint_loop_wire_size,
-                     "DCMT_SET_SETPOINT_LOOP_PAYLOAD_LEN must equal the dcmt_set_setpoint_loop field list");
+
+#define DCMT_POSITION_TARGET_MAX ((int32_t)16777215) /* 2^24 - 1 counts */
+#define DCMT_SPEED_TARGET_MAX ((int32_t)32767)       /* RPM */
 
 /*
  * SET_PID (13 bytes):
@@ -191,35 +203,45 @@ CRUMBS_STATIC_ASSERT(DCMT_SET_SPEED_FF_PAYLOAD_LEN == dcmt_set_speed_ff_wire_siz
 /* SET_SPEED_FF trim: no bound on the PI trim. */
 #define DCMT_SPEED_FF_TRIM_UNBOUNDED 255
 
-// Fixed GET_STATE payload layout (20 bytes):
-// [mode:u8][m1_pwm:i16][m2_pwm:i16][sp1:i16][sp2:i16]
-// [pos1:i16][pos2:i16][spd1:i16][spd2:i16][brakes:u8][estop:u8][estop_count:u8]
+// Fixed GET_STATE payload layout (19 bytes):
+// [mode:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32]
+// [spd1:i16][spd2:i16][estop_count:u8]
+//
+// flags is DCMT_FLAG_*: the e-stop input, each motor's brake, and whether a
+// fault is latched; the other bits are reserved and read 0.
+//
+// pos1/pos2 are each motor's encoder count. They wrap modulo 2^32, so a
+// controller tracking travel over a long run takes the difference between
+// polls as int32_t. Position targets are bounded far inside that
+// (DCMT_POSITION_TARGET_MAX, SET_SETPOINT above): once a count is past it, no
+// position target can be near the shaft until the board resets.
 //
 // estop_count counts hardware e-stop presses since boot and wraps at 255
 // (like the watchdog's trip_count), so a controller sees a press it did not
-// poll during. Module major 1 firmware sent the first 19 bytes only.
+// poll during.
+//
+// The setpoints are in GET_SETPOINTS. Until module major 3 GET_STATE was 20
+// bytes: [mode][m1_pwm][m2_pwm][sp1][sp2][pos1][pos2][spd1][spd2][brakes]
+// [estop][estop_count], with i16 setpoints and positions, and major 1 sent
+// the first 19 of those.
 //
 // Field validity:
-//   Always valid (never sentinel): m1_pwm, m2_pwm, pos1, pos2, mode, brakes, estop,
+//   Always valid (never sentinel): mode, flags, m1_pwm, m2_pwm, pos1, pos2,
 //   estop_count
 //   Sentinel-eligible (may be BREAD_INVALID_I16):
-//     sp1/sp2  -> BREAD_INVALID_I16 when mode == DCMT_MODE_OPEN_LOOP
 //     spd1/spd2 -> BREAD_INVALID_I16 unless mode == DCMT_MODE_CLOSED_SPEED
 // Use BREAD_IS_VALID_I16() before consuming sentinel-eligible fields.
 #define DCMT_STATE_FIELDS(X)                                                     \
     X(u8, mode)    /* DCMT_MODE_* */                                             \
+    X(u8, flags)   /* DCMT_FLAG_* */                                             \
     X(i16, m1_pwm) /* current PWM output, always valid */                        \
     X(i16, m2_pwm)                                                               \
-    X(i16, sp1)    /* active setpoint; BREAD_INVALID_I16 in OPEN_LOOP */         \
-    X(i16, sp2)                                                                  \
-    X(i16, pos1)   /* encoder position; always populated */                      \
-    X(i16, pos2)                                                                 \
+    X(i32, pos1)   /* encoder count, wraps modulo 2^32; always populated */      \
+    X(i32, pos2)                                                                 \
     X(i16, spd1)   /* tachometer speed; BREAD_INVALID_I16 unless CLOSED_SPEED */ \
     X(i16, spd2)                                                                 \
-    X(u8, brakes)                                                                \
-    X(u8, estop)                                                                 \
     X(u8, estop_count) /* e-stop presses since boot, wraps at 255 */
-CRUMBS_DEFINE_PAYLOAD(dcmt_state, 20, DCMT_STATE_FIELDS)
+CRUMBS_DEFINE_PAYLOAD(dcmt_state, 19, DCMT_STATE_FIELDS)
 
 /* The parser's result is the payload struct itself. */
 typedef dcmt_state_t dcmt_state_result_t;
@@ -227,20 +249,59 @@ typedef dcmt_state_t dcmt_state_result_t;
 /* Byte offsets of the GET_STATE fields, for code that reads the payload
    directly; tests/payload_roundtrip checks each against dcmt_state_pack(). */
 #define DCMT_STATE_OFF_MODE 0
-#define DCMT_STATE_OFF_M1_PWM 1
-#define DCMT_STATE_OFF_M2_PWM 3
-#define DCMT_STATE_OFF_SP1 5
-#define DCMT_STATE_OFF_SP2 7
-#define DCMT_STATE_OFF_POS1 9
-#define DCMT_STATE_OFF_POS2 11
-#define DCMT_STATE_OFF_SPD1 13
-#define DCMT_STATE_OFF_SPD2 15
-#define DCMT_STATE_OFF_BRAKES 17
-#define DCMT_STATE_OFF_ESTOP 18
-#define DCMT_STATE_OFF_ESTOP_COUNT 19
-#define DCMT_STATE_FIXED_LEN 20
+#define DCMT_STATE_OFF_FLAGS 1
+#define DCMT_STATE_OFF_M1_PWM 2
+#define DCMT_STATE_OFF_M2_PWM 4
+#define DCMT_STATE_OFF_POS1 6
+#define DCMT_STATE_OFF_POS2 10
+#define DCMT_STATE_OFF_SPD1 14
+#define DCMT_STATE_OFF_SPD2 16
+#define DCMT_STATE_OFF_ESTOP_COUNT 18
+#define DCMT_STATE_FIXED_LEN 19
 CRUMBS_STATIC_ASSERT(DCMT_STATE_FIXED_LEN == dcmt_state_wire_size,
                      "DCMT_STATE_FIXED_LEN must equal the dcmt_state field list");
+
+/* GET_STATE flags. The bit positions of ESTOP and FAULT match RLHT_FLAG_*. */
+#define DCMT_FLAG_ESTOP 0x01  /* the hardware e-stop input is asserted */
+#define DCMT_FLAG_BRAKE1 0x02 /* motor 1's brake is engaged */
+#define DCMT_FLAG_BRAKE2 0x04 /* motor 2's brake is engaged */
+#define DCMT_FLAG_FAULT 0x08  /* a fault is latched (GET_FAULTS, DCMT_CAP_FAULTS) */
+
+/*
+ * Fixed GET_SETPOINTS payload layout (12 bytes):
+ * [pos_sp1:i32][pos_sp2:i32][spd_sp1:i16][spd_sp2:i16]
+ *
+ * Both loops' stored setpoints, whatever the mode: the position targets in
+ * encoder counts and the speed targets in RPM. They are what SET_SETPOINT
+ * stored, or what the firmware moved them to since: an e-stop, watchdog
+ * trip or fault moves the position setpoints to the encoders and zeroes the
+ * speed setpoints (DCMT_CAP_ESTOP_HOLD, DCMT_CAP_FAULTS). Always valid, never
+ * a sentinel. A position setpoint the firmware moved to the encoder can be
+ * outside DCMT_POSITION_TARGET_MAX.
+ *
+ * GET_STATE and GET_SETPOINTS are separate transactions, so a pair of them
+ * is not one snapshot. Query GET_SETPOINTS after a command or a change in
+ * GET_STATE's mode or flags, not at the GET_STATE rate.
+ */
+#define DCMT_SETPOINTS_FIELDS(X) \
+    X(i32, pos_sp1)              \
+    X(i32, pos_sp2)              \
+    X(i16, spd_sp1)              \
+    X(i16, spd_sp2)
+CRUMBS_DEFINE_PAYLOAD(dcmt_setpoints, 12, DCMT_SETPOINTS_FIELDS)
+
+/* The parser's result is the payload struct itself. */
+typedef dcmt_setpoints_t dcmt_setpoints_result_t;
+
+/* Byte offsets of the GET_SETPOINTS fields; tests/payload_roundtrip checks
+   each against dcmt_setpoints_pack(). */
+#define DCMT_SETPOINTS_OFF_POS_SP1 0
+#define DCMT_SETPOINTS_OFF_POS_SP2 4
+#define DCMT_SETPOINTS_OFF_SPD_SP1 8
+#define DCMT_SETPOINTS_OFF_SPD_SP2 10
+#define DCMT_SETPOINTS_FIXED_LEN 12
+CRUMBS_STATIC_ASSERT(DCMT_SETPOINTS_FIXED_LEN == dcmt_setpoints_wire_size,
+                     "DCMT_SETPOINTS_FIXED_LEN must equal the dcmt_setpoints field list");
 
 /*
  * Fixed GET_INPUTS payload layout (10 bytes), behind DCMT_CAP_INPUTS:
@@ -325,10 +386,9 @@ CRUMBS_STATIC_ASSERT(DCMT_INPUTS_FIXED_LEN == dcmt_inputs_wire_size,
    in part applies what it can and is refused (see bread_refuse.h). Without
    it every frame reports applied, including ones the firmware ignored. */
 #define DCMT_CAP_REFUSES ((uint32_t)1u << 8)
-/* SET_SETPOINT takes the 5-byte loop form, and the 4-byte form writes the
-   position setpoints only (see SET_SETPOINT above). Advertised only together
-   with DCMT_CAP_REFUSES. Without it, the 4-byte form writes both. */
-#define DCMT_CAP_SETPOINT_LOOP ((uint32_t)1u << 9)
+/* Bit 9 is reserved. It was DCMT_CAP_SETPOINT_LOOP until module major 3 (the
+   5-byte SET_SETPOINT); major 4 has one SET_SETPOINT form, and the bit is not
+   to be reused. */
 /* SET_WATCHDOG takes the 3-byte lease form (bread_watchdog.h); with
    BREAD_WATCHDOG_FLAG_COMMANDS_ONLY, only SET_OPEN_LOOP, SET_BRAKE,
    SET_MODE, SET_SETPOINT and SET_WATCHDOG refresh it. Advertised only
@@ -416,34 +476,20 @@ static inline int dcmt_send_set_mode(const crumbs_device_t *dev, uint8_t mode)
     return crumbs_controller_send(dev->ctx, dev->addr, &msg, dev->write_fn, dev->io);
 }
 
-static inline int dcmt_send_set_setpoint(const crumbs_device_t *dev, int16_t target1, int16_t target2)
+/* loop is DCMT_PID_LOOP_*. Targets are not range-checked here: firmware
+   refuses one outside DCMT_POSITION_TARGET_MAX or DCMT_SPEED_TARGET_MAX. */
+static inline int dcmt_send_set_setpoint(const crumbs_device_t *dev, uint8_t loop,
+                                         int32_t target1, int32_t target2)
 {
     crumbs_message_t msg;
     dcmt_set_setpoint_t v;
-    if (dcmt_validate_write_device(dev) != 0)
-        return -1;
-    v.target1 = target1;
-    v.target2 = target2;
-    crumbs_msg_init(&msg, DCMT_TYPE_ID, DCMT_OP_SET_SETPOINT);
-    if (dcmt_set_setpoint_pack(&msg, &v) != 0)
-        return -1;
-    return crumbs_controller_send(dev->ctx, dev->addr, &msg, dev->write_fn, dev->io);
-}
-
-/* The 5-byte SET_SETPOINT: loop is DCMT_PID_LOOP_*. Send only when
-   DCMT_CAP_SETPOINT_LOOP is advertised. */
-static inline int dcmt_send_set_setpoint_loop(const crumbs_device_t *dev, uint8_t loop,
-                                              int16_t target1, int16_t target2)
-{
-    crumbs_message_t msg;
-    dcmt_set_setpoint_loop_t v;
     if (dcmt_validate_write_device(dev) != 0)
         return -1;
     v.loop = loop;
     v.target1 = target1;
     v.target2 = target2;
     crumbs_msg_init(&msg, DCMT_TYPE_ID, DCMT_OP_SET_SETPOINT);
-    if (dcmt_set_setpoint_loop_pack(&msg, &v) != 0)
+    if (dcmt_set_setpoint_pack(&msg, &v) != 0)
         return -1;
     return crumbs_controller_send(dev->ctx, dev->addr, &msg, dev->write_fn, dev->io);
 }
@@ -547,6 +593,16 @@ static inline int dcmt_query_state(const crumbs_device_t *dev)
     return crumbs_controller_send(dev->ctx, dev->addr, &msg, dev->write_fn, dev->io);
 }
 
+static inline int dcmt_query_setpoints(const crumbs_device_t *dev)
+{
+    crumbs_message_t msg;
+    if (dcmt_validate_write_device(dev) != 0)
+        return -1;
+    crumbs_msg_init(&msg, 0, CRUMBS_CMD_SET_REPLY);
+    crumbs_msg_add_u8(&msg, DCMT_OP_GET_SETPOINTS);
+    return crumbs_controller_send(dev->ctx, dev->addr, &msg, dev->write_fn, dev->io);
+}
+
 /* Send only when DCMT_CAP_INPUTS is advertised. */
 static inline int dcmt_query_inputs(const crumbs_device_t *dev)
 {
@@ -631,6 +687,23 @@ static inline int dcmt_parse_set_pid_payload(const uint8_t *data, uint8_t data_l
 }
 
 /*
+ * Parse a SET_SETPOINT payload, for the Slice. The payload must be exactly
+ * DCMT_SET_SETPOINT_PAYLOAD_LEN bytes; anything else returns -1 and leaves
+ * out untouched, and firmware refuses it with BREAD_REFUSE_MALFORMED. It
+ * checks neither loop nor the targets' range: firmware refuses those with
+ * BREAD_REFUSE_UNDEFINED_VALUE.
+ */
+static inline int dcmt_parse_set_setpoint_payload(const uint8_t *data, uint8_t data_len,
+                                                  dcmt_set_setpoint_t *out)
+{
+    if (!data || !out)
+        return -1;
+    if (data_len != DCMT_SET_SETPOINT_PAYLOAD_LEN)
+        return -1;
+    return dcmt_set_setpoint_unpack(data, data_len, out);
+}
+
+/*
  * Parse a SET_SPEED_FF payload, for the Slice. The payload must be exactly
  * DCMT_SET_SPEED_FF_PAYLOAD_LEN bytes; anything else returns -1 and leaves
  * out untouched, and firmware refuses it with BREAD_REFUSE_MALFORMED.
@@ -687,6 +760,47 @@ static inline int dcmt_get_state(const crumbs_device_t *dev, dcmt_state_result_t
         return -1;
 
     return dcmt_parse_state_payload(reply.data, reply.data_len, out);
+}
+
+/*
+ * Parse a DCMT GET_SETPOINTS payload. The payload must be exactly
+ * DCMT_SETPOINTS_FIXED_LEN bytes; anything else returns -1 and leaves out
+ * untouched.
+ */
+static inline int dcmt_parse_setpoints_payload(const uint8_t *data, uint8_t data_len,
+                                               dcmt_setpoints_result_t *out)
+{
+    if (!data || !out)
+        return -1;
+
+    if (data_len != DCMT_SETPOINTS_FIXED_LEN)
+        return -1;
+
+    return dcmt_setpoints_unpack(data, data_len, out);
+}
+
+static inline int dcmt_get_setpoints(const crumbs_device_t *dev, dcmt_setpoints_result_t *out)
+{
+    crumbs_message_t reply;
+    int rc;
+
+    if (!out || dcmt_validate_query_device(dev) != 0)
+        return -1;
+
+    rc = dcmt_query_setpoints(dev);
+    if (rc != 0)
+        return rc;
+
+    dev->delay_fn(CRUMBS_DEFAULT_QUERY_DELAY_US);
+
+    rc = crumbs_controller_read(dev->ctx, dev->addr, &reply, dev->read_fn, dev->io);
+    if (rc != 0)
+        return rc;
+
+    if (reply.type_id != DCMT_TYPE_ID || reply.opcode != DCMT_OP_GET_SETPOINTS)
+        return -1;
+
+    return dcmt_parse_setpoints_payload(reply.data, reply.data_len, out);
 }
 
 /*

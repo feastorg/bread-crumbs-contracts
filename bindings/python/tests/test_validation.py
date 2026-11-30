@@ -13,6 +13,7 @@ from vectors import PARSE
 U8 = (0, 0xFF)
 U16 = (0, 0xFFFF)
 I16 = (-0x8000, 0x7FFF)
+I32 = (-0x80000000, 0x7FFFFFFF)
 
 PID_OK = {
     "kp1_x10": 0, "ki1_x10": 0, "kd1_x10": 0, "kp2_x10": 0, "ki2_x10": 0, "kd2_x10": 0
@@ -21,7 +22,7 @@ DCMT_PID_GAINS = ("kp1_x1000", "ki1_x1000", "kd1_x1000", "kp2_x1000", "ki2_x1000
 DCMT_PID_OK = {"loop": 1, **dict.fromkeys(DCMT_PID_GAINS, 0)}
 RLHT_PID_X1000_OK: dict[str, int] = dict.fromkeys(DCMT_PID_GAINS, 0)
 LEASE_OK = {"timeout_ms": 0, "flags": 0}
-SETPOINT_LOOP_OK = {"loop": 1, "target1": 0, "target2": 0}
+SETPOINT_OK = {"loop": 1, "target1": 0, "target2": 0}
 SPEED_FF_U8 = ("static1", "trim1", "static2", "trim2")
 SPEED_FF_U16 = ("rpm_per_pwm1_x1000", "rpm_per_pwm2_x1000")
 SPEED_FF_OK: dict[str, int] = dict.fromkeys(SPEED_FF_U8 + SPEED_FF_U16, 0)
@@ -47,16 +48,14 @@ RANGE_CASES: list[tuple[Callable[..., bytes], dict[str, int], str, tuple[int, in
     (bcc.dcmt_send_set_brake, {"m1_brake": 0, "m2_brake": 0}, "m1_brake", U8),
     (bcc.dcmt_send_set_brake, {"m1_brake": 0, "m2_brake": 0}, "m2_brake", U8),
     (bcc.dcmt_send_set_mode, {"mode": 0}, "mode", U8),
-    (bcc.dcmt_send_set_setpoint, {"target1": 0, "target2": 0}, "target1", I16),
-    (bcc.dcmt_send_set_setpoint, {"target1": 0, "target2": 0}, "target2", I16),
+    (bcc.dcmt_send_set_setpoint, SETPOINT_OK, "loop", U8),
+    (bcc.dcmt_send_set_setpoint, SETPOINT_OK, "target1", I32),
+    (bcc.dcmt_send_set_setpoint, SETPOINT_OK, "target2", I32),
     (bcc.dcmt_send_set_pid, DCMT_PID_OK, "loop", U8),
     *[(bcc.dcmt_send_set_pid, DCMT_PID_OK, field, U16) for field in DCMT_PID_GAINS],
     *[(bcc.dcmt_send_set_speed_ff, SPEED_FF_OK, field, U8) for field in SPEED_FF_U8],
     *[(bcc.dcmt_send_set_speed_ff, SPEED_FF_OK, field, U16) for field in SPEED_FF_U16],
     (bcc.dcmt_send_set_watchdog, {"timeout_ms": 0}, "timeout_ms", U16),
-    (bcc.dcmt_send_set_setpoint_loop, SETPOINT_LOOP_OK, "loop", U8),
-    (bcc.dcmt_send_set_setpoint_loop, SETPOINT_LOOP_OK, "target1", I16),
-    (bcc.dcmt_send_set_setpoint_loop, SETPOINT_LOOP_OK, "target2", I16),
     (bcc.dcmt_send_set_watchdog_lease, LEASE_OK, "timeout_ms", U16),
     (bcc.dcmt_send_set_watchdog_lease, LEASE_OK, "flags", U8),
 ]
@@ -106,6 +105,7 @@ def test_every_encoder_field_has_a_range_case() -> None:
 PARSER_FIXED_LEN: dict[str, int] = {
     "rlht_parse_state_payload": bcc.RLHT_STATE_FIXED_LEN,
     "dcmt_parse_state_payload": bcc.DCMT_STATE_FIXED_LEN,
+    "dcmt_parse_setpoints_payload": bcc.DCMT_SETPOINTS_FIXED_LEN,
     "dcmt_parse_inputs_payload": bcc.DCMT_INPUTS_FIXED_LEN,
     "bread_caps_parse_payload": bcc.BREAD_CAPS_V1_PAYLOAD_LEN,
     "bread_watchdog_parse_payload": bcc.BREAD_WATCHDOG_FIXED_LEN,
@@ -114,6 +114,7 @@ PARSER_FIXED_LEN: dict[str, int] = {
 }
 EXACT_LENGTH_PARSERS = {
     "dcmt_parse_state_payload",
+    "dcmt_parse_setpoints_payload",
     "dcmt_parse_inputs_payload",
     "bread_watchdog_parse_payload",
 }

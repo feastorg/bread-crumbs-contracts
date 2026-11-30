@@ -306,7 +306,8 @@ static void print_help(void)
     printf("  open <m1_pwm> <m2_pwm>\n");
     printf("  brake <m1> <m2>\n");
     printf("  mode <open|pos|speed|0|1|2>\n");
-    printf("  setpoint <t1> <t2>\n");
+    printf("  setpoint <pos|speed> <t1> <t2>\n");
+    printf("  setpoints\n");
     printf("  pid <pos|speed> <kp1 ki1 kd1 kp2 ki2 kd2> (x1000 units)\n\n");
 }
 
@@ -670,30 +671,39 @@ static int cmd_dcmt(const device_info_t *info, const char *rest)
     rest = next_token(rest, sub, sizeof(sub));
     if (sub[0] == '\0')
     {
-        printf("Usage: dcmt <idx|@addr> <state|version|caps|open|brake|mode|setpoint|pid> ...\n");
+        printf("Usage: dcmt <idx|@addr> <state|setpoints|version|caps|open|brake|mode|setpoint|pid> ...\n");
         return -1;
     }
 
     if (strcmp(sub, "state") == 0)
     {
         dcmt_state_result_t s;
-        char sp1[8];
-        char sp2[8];
         char spd1[8];
         char spd2[8];
         rc = dcmt_get_state(dev, &s);
         if (rc != 0)
             return rc;
 
-        printf("DCMT state: mode=%s m1_pwm=%d m2_pwm=%d sp1=%s sp2=%s pos1=%d pos2=%d spd1=%s spd2=%s brakes=0x%02X estop=%u\n",
-               dcmt_mode_name(s.mode),
+        printf("DCMT state: mode=%s flags=0x%02X (estop=%u brake1=%u brake2=%u fault=%u) m1_pwm=%d m2_pwm=%d pos1=%ld pos2=%ld spd1=%s spd2=%s\n",
+               dcmt_mode_name(s.mode), s.flags,
+               (s.flags & DCMT_FLAG_ESTOP) ? 1u : 0u, (s.flags & DCMT_FLAG_BRAKE1) ? 1u : 0u,
+               (s.flags & DCMT_FLAG_BRAKE2) ? 1u : 0u, (s.flags & DCMT_FLAG_FAULT) ? 1u : 0u,
                (int)s.m1_pwm, (int)s.m2_pwm,
-               format_i16_or_na(s.sp1, sp1, sizeof(sp1)),
-               format_i16_or_na(s.sp2, sp2, sizeof(sp2)),
-               (int)s.pos1, (int)s.pos2,
+               (long)s.pos1, (long)s.pos2,
                format_i16_or_na(s.spd1, spd1, sizeof(spd1)),
-               format_i16_or_na(s.spd2, spd2, sizeof(spd2)),
-               s.brakes, s.estop);
+               format_i16_or_na(s.spd2, spd2, sizeof(spd2)));
+        return 0;
+    }
+
+    if (strcmp(sub, "setpoints") == 0)
+    {
+        dcmt_setpoints_result_t sp;
+        rc = dcmt_get_setpoints(dev, &sp);
+        if (rc != 0)
+            return rc;
+
+        printf("DCMT setpoints: pos_sp1=%ld pos_sp2=%ld spd_sp1=%d spd_sp2=%d\n",
+               (long)sp.pos_sp1, (long)sp.pos_sp2, (int)sp.spd_sp1, (int)sp.spd_sp2);
         return 0;
     }
 
@@ -794,8 +804,11 @@ static int cmd_dcmt(const device_info_t *info, const char *rest)
 
     if (strcmp(sub, "setpoint") == 0)
     {
-        int t1;
-        int t2;
+        char loop_s[16];
+        uint8_t loop;
+        long t1;
+        long t2;
+        long max;
         uint8_t caps_schema = 0;
         uint8_t caps_level = 0;
         uint32_t caps_flags = 0;
@@ -805,9 +818,28 @@ static int cmd_dcmt(const device_info_t *info, const char *rest)
             printf("DCMT setpoint unsupported by reported capabilities.\n");
             return -2;
         }
-        if (sscanf(rest, "%d %d", &t1, &t2) != 2)
+        if (sscanf(rest, "%15s %ld %ld", loop_s, &t1, &t2) != 3)
             return -1;
-        return dcmt_send_set_setpoint(dev, (int16_t)t1, (int16_t)t2);
+        if (strcmp(loop_s, "pos") == 0)
+        {
+            loop = DCMT_PID_LOOP_POSITION;
+            max = (long)DCMT_POSITION_TARGET_MAX;
+        }
+        else if (strcmp(loop_s, "speed") == 0)
+        {
+            loop = DCMT_PID_LOOP_SPEED;
+            max = (long)DCMT_SPEED_TARGET_MAX;
+        }
+        else
+        {
+            return -1;
+        }
+        if (t1 < -max || t1 > max || t2 < -max || t2 > max)
+        {
+            printf("DCMT setpoint out of range: -%ld to %ld.\n", max, max);
+            return -1;
+        }
+        return dcmt_send_set_setpoint(dev, loop, (int32_t)t1, (int32_t)t2);
     }
 
     if (strcmp(sub, "pid") == 0)

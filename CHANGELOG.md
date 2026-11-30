@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-11-30
+
 ### Changed
 
 - **Breaking, DCMT:** `DCMT_MODULE_VER_MAJOR` is 4. Encoder positions and

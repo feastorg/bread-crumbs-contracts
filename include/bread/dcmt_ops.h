@@ -210,7 +210,9 @@ CRUMBS_STATIC_ASSERT(DCMT_SET_SPEED_FF_PAYLOAD_LEN == dcmt_set_speed_ff_wire_siz
 // flags is DCMT_FLAG_*: the e-stop input, each motor's brake, and whether a
 // fault is latched; the other bits are reserved and read 0.
 //
-// pos1/pos2 are each motor's encoder count. They wrap modulo 2^32, so a
+// pos1/pos2 are each motor's encoder count, on firmware that advertises
+// DCMT_CAP_ENCODER_M1/DCMT_CAP_ENCODER_M2; a motor without its bit reads 0
+// and the field means nothing. The counts wrap modulo 2^32, so a
 // controller tracking travel over a long run takes the difference between
 // polls as int32_t. Position targets are bounded far inside that
 // (DCMT_POSITION_TARGET_MAX, SET_SETPOINT above): once a count is past it, no
@@ -411,6 +413,14 @@ CRUMBS_STATIC_ASSERT(DCMT_INPUTS_FIXED_LEN == dcmt_inputs_wire_size,
    SET_SPEED_FF above). Advertised only together with
    DCMT_CAP_CLOSED_LOOP_SPEED. Without it, do not send SET_SPEED_FF. */
 #define DCMT_CAP_SPEED_FEEDFORWARD ((uint32_t)1u << 13)
+/* Bit 14 is proposed for the input window (#81). */
+/* Motor 1's or motor 2's encoder header is built as an encoder input, so
+   GET_STATE's pos1 or pos2 is that encoder's count. Set from the build,
+   independent of the closed-loop flags: an open-loop build with one encoder
+   advertises that motor's bit only. Without it, that motor's pos reads 0
+   and means nothing. */
+#define DCMT_CAP_ENCODER_M1 ((uint32_t)1u << 15)
+#define DCMT_CAP_ENCODER_M2 ((uint32_t)1u << 16)
 
 /* GET_FAULTS bits: the motor was driven but its encoder did not advance. */
 #define DCMT_FAULT_M1_STALL 0x01

@@ -23,6 +23,8 @@ __all__ = [
     "DCMT_CAP_CLOSED_LOOP_POSITION",
     "DCMT_CAP_CLOSED_LOOP_SPEED",
     "DCMT_CAP_CMD_WATCHDOG",
+    "DCMT_CAP_ENCODER_M1",
+    "DCMT_CAP_ENCODER_M2",
     "DCMT_CAP_ESTOP_HOLD",
     "DCMT_CAP_FAULTS",
     "DCMT_CAP_INPUTS",
@@ -189,7 +191,8 @@ DCMT_SPEED_TARGET_MAX = 32767
 #: GET_STATE payload (19 bytes):
 #: ``[mode:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32]``
 #: ``[spd1:i16][spd2:i16][estop_count:u8]``.
-#: ``flags`` is ``DCMT_FLAG_*``. ``pos1``/``pos2`` are the encoder counts and
+#: ``flags`` is ``DCMT_FLAG_*``. ``pos1``/``pos2`` are the encoder counts
+#: where ``DCMT_CAP_ENCODER_M1``/``_M2`` is advertised (0 otherwise), and
 #: wrap modulo 2**32. ``estop_count`` counts e-stop presses since boot and
 #: wraps at 255. ``spd1``/``spd2`` are ``BREAD_INVALID_I16`` unless
 #: ``DCMT_MODE_CLOSED_SPEED``. The setpoints are in GET_SETPOINTS.
@@ -298,6 +301,12 @@ DCMT_CAP_INPUTS = 1 << 12
 #: together with ``DCMT_CAP_CLOSED_LOOP_SPEED``. Without it, do not send
 #: SET_SPEED_FF.
 DCMT_CAP_SPEED_FEEDFORWARD = 1 << 13
+#: Motor 1's or motor 2's encoder header is built as an encoder input, so
+#: GET_STATE's ``pos1`` or ``pos2`` is that encoder's count. Independent of
+#: the closed-loop flags. Without it, that motor's pos reads 0 and means
+#: nothing. Bit 14 is proposed for the input window (#81).
+DCMT_CAP_ENCODER_M1 = 1 << 15
+DCMT_CAP_ENCODER_M2 = 1 << 16
 
 #: GET_FAULTS bits: the motor was driven but its encoder did not advance.
 DCMT_FAULT_M1_STALL = 0x01

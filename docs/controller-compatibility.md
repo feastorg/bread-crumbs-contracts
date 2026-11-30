@@ -68,8 +68,8 @@ position at ±32767.
 AVR and exact only up to 2^24. Past that the loop cannot settle, and across
 the i32 wrap it would drive away. Once an encoder count is past
 ±`DCMT_POSITION_TARGET_MAX`, no position target can be near the shaft until
-the board resets. At 300 RPM and 848 counts per turn that is about 66
-minutes of running. A re-zero op is tracked as #84.
+the board resets. At 4240 counts/s that is about 66 minutes of running.
+A re-zero op is tracked as #84.
 
 **What a controller has to change.**
 

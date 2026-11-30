@@ -275,7 +275,10 @@ CRUMBS_STATIC_ASSERT(DCMT_STATE_FIXED_LEN == dcmt_state_wire_size,
  * encoder counts and the speed targets in RPM. They are what SET_SETPOINT
  * stored, or what the firmware moved them to since: an e-stop, watchdog
  * trip or fault moves the position setpoints to the encoders and zeroes the
- * speed setpoints (DCMT_CAP_ESTOP_HOLD, DCMT_CAP_FAULTS). Always valid, never
+ * speed setpoints, and keeps each position setpoint on its encoder while
+ * that motor's hold brake stays on and no new setpoint for it arrives, so
+ * two reads during a hold can differ (DCMT_CAP_ESTOP_HOLD,
+ * DCMT_CAP_FAULTS). Always valid, never
  * a sentinel. A position setpoint the firmware moved to the encoder can be
  * outside DCMT_POSITION_TARGET_MAX.
  *

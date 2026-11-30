@@ -215,7 +215,9 @@ DCMT_FLAG_FAULT = 0x08
 #: stored setpoints whatever the mode, always valid: what SET_SETPOINT
 #: stored, or what the firmware moved them to since (an e-stop, watchdog
 #: trip or fault moves the position setpoints to the encoders and zeroes the
-#: speed setpoints).
+#: speed setpoints, and keeps each position setpoint on its encoder while
+#: that motor's hold brake stays on and no new setpoint for it arrives, so
+#: two reads during a hold can differ).
 DCMT_SETPOINTS_OFF_POS_SP1 = 0
 DCMT_SETPOINTS_OFF_POS_SP2 = 4
 DCMT_SETPOINTS_OFF_SPD_SP1 = 8

@@ -38,14 +38,21 @@ static void test_set_brake(void)
 
 static void test_set_mode(void)
 {
-    static const uint8_t wire[] = {DCMT_MODE_CLOSED_SPEED};
+    static const uint8_t wire[] = {DCMT_MODE_CLOSED_SPEED, DCMT_MODE_OPEN_LOOP};
     dcmt_set_mode_t rx = {0};
 
     fake_bus_bind();
-    CHECK(dcmt_send_set_mode(&g_dev, DCMT_MODE_CLOSED_SPEED) == 0, "send set_mode");
+    CHECK(dcmt_send_set_mode(&g_dev, DCMT_MODE_CLOSED_SPEED, DCMT_MODE_OPEN_LOOP) == 0, "send set_mode");
     CHECK(fake_bus_sent(DCMT_TYPE_ID, DCMT_OP_SET_MODE, wire, dcmt_set_mode_wire_size), "set_mode bytes");
-    CHECK(dcmt_set_mode_unpack(g_bus.last_write.data, g_bus.last_write.data_len, &rx) == 0, "unpack set_mode");
-    CHECK(rx.mode == DCMT_MODE_CLOSED_SPEED, "mode");
+    CHECK(dcmt_set_mode_wire_size == DCMT_SET_MODE_PAYLOAD_LEN, "set_mode is 2 bytes");
+    CHECK(dcmt_parse_set_mode_payload(g_bus.last_write.data, g_bus.last_write.data_len, &rx) == 0,
+          "parse set_mode");
+    CHECK(rx.mode1 == DCMT_MODE_CLOSED_SPEED && rx.mode2 == DCMT_MODE_OPEN_LOOP, "mode1, mode2");
+    rx.mode1 = 0x55;
+    CHECK(dcmt_parse_set_mode_payload(wire, 1, &rx) == -1 && rx.mode1 == 0x55,
+          "the major-4 1-byte form is refused and out is untouched");
+    CHECK(dcmt_parse_set_mode_payload(wire, 3, &rx) == -1, "3 bytes are refused");
+    CHECK(dcmt_parse_set_mode_payload(NULL, 2, &rx) == -1, "NULL payload is refused");
 }
 
 static void test_set_setpoint(void)
@@ -235,7 +242,8 @@ static void test_set_speed_ff_length_rule(void)
 static dcmt_state_t distinct_state(void)
 {
     dcmt_state_t s;
-    s.mode = DCMT_MODE_CLOSED_SPEED;
+    s.mode1 = DCMT_MODE_CLOSED_SPEED;
+    s.mode2 = DCMT_MODE_CLOSED_POSITION;
     s.flags = DCMT_FLAG_ESTOP | DCMT_FLAG_BRAKE2;
     s.m1_pwm = -200;
     s.m2_pwm = -201;
@@ -264,8 +272,9 @@ static void test_clear_watchdog_trip(void)
 
 static void test_get_state(void)
 {
-    static const uint8_t wire[19] = {
-        0x02,                   /* mode */
+    static const uint8_t wire[20] = {
+        0x02,                   /* mode1 */
+        0x01,                   /* mode2 */
         0x05,                   /* flags = ESTOP | BRAKE2 */
         0x38, 0xFF,             /* m1_pwm = -200 */
         0x37, 0xFF,             /* m2_pwm = -201 */
@@ -292,7 +301,7 @@ static void test_get_state(void)
               g_bus.last_write.data_len == 1 && g_bus.last_write.data[0] == DCMT_OP_GET_STATE,
           "the query selected GET_STATE");
     /* Compared with literals: tx went through the same member types. */
-    CHECK(rx.mode == DCMT_MODE_CLOSED_SPEED, "mode");
+    CHECK(rx.mode1 == DCMT_MODE_CLOSED_SPEED && rx.mode2 == DCMT_MODE_CLOSED_POSITION, "mode1, mode2");
     CHECK(rx.flags == (DCMT_FLAG_ESTOP | DCMT_FLAG_BRAKE2), "flags");
     CHECK(rx.m1_pwm == -200, "m1_pwm");
     CHECK(rx.m2_pwm == -201, "m2_pwm");
@@ -314,7 +323,8 @@ static void test_state_offsets(void)
 
     crumbs_msg_init(&m, DCMT_TYPE_ID, DCMT_OP_GET_STATE);
     CHECK(dcmt_state_pack(&m, &tx) == 0, "pack state");
-    CHECK(crumbs_msg_read_u8(m.data, m.data_len, DCMT_STATE_OFF_MODE, &u8v) == 0 && u8v == tx.mode, "OFF_MODE");
+    CHECK(crumbs_msg_read_u8(m.data, m.data_len, DCMT_STATE_OFF_MODE1, &u8v) == 0 && u8v == tx.mode1, "OFF_MODE1");
+    CHECK(crumbs_msg_read_u8(m.data, m.data_len, DCMT_STATE_OFF_MODE2, &u8v) == 0 && u8v == tx.mode2, "OFF_MODE2");
     CHECK(crumbs_msg_read_u8(m.data, m.data_len, DCMT_STATE_OFF_FLAGS, &u8v) == 0 && u8v == tx.flags, "OFF_FLAGS");
     CHECK(crumbs_msg_read_i16(m.data, m.data_len, DCMT_STATE_OFF_M1_PWM, &i16v) == 0 && i16v == tx.m1_pwm,
           "OFF_M1_PWM");
@@ -331,16 +341,16 @@ static void test_state_offsets(void)
 
 static void test_state_length_rule(void)
 {
-    uint8_t buf[21];
+    uint8_t buf[22];
     dcmt_state_result_t rx;
 
     memset(buf, 0x11, sizeof buf);
-    CHECK(dcmt_parse_state_payload(buf, 18, &rx) == -1, "one byte short is refused");
-    CHECK(dcmt_parse_state_payload(buf, 19, &rx) == 0, "exact length is accepted");
+    CHECK(dcmt_parse_state_payload(buf, 19, &rx) == -1, "the major-4 19-byte reply is refused");
+    CHECK(dcmt_parse_state_payload(buf, 20, &rx) == 0, "exact length is accepted");
     CHECK(rx.estop_count == 0x11, "estop_count is the last byte");
-    CHECK(dcmt_parse_state_payload(buf, 20, &rx) == -1, "the major-3 20-byte reply is refused");
-    CHECK(dcmt_parse_state_payload(buf, 21, &rx) == -1, "two trailing bytes are refused (exact-length rule)");
-    CHECK(dcmt_parse_state_payload(NULL, 19, &rx) == -1, "NULL payload is refused");
+    CHECK(dcmt_parse_state_payload(buf, 21, &rx) == -1, "one trailing byte is refused");
+    CHECK(dcmt_parse_state_payload(buf, 22, &rx) == -1, "two trailing bytes are refused (exact-length rule)");
+    CHECK(dcmt_parse_state_payload(NULL, 20, &rx) == -1, "NULL payload is refused");
 }
 
 /* Every field distinct and negative; each i32 with four distinct bytes. */

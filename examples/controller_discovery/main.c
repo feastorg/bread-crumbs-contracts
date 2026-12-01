@@ -305,7 +305,7 @@ static void print_help(void)
     printf("  caps\n");
     printf("  open <m1_pwm> <m2_pwm>\n");
     printf("  brake <m1> <m2>\n");
-    printf("  mode <open|pos|speed|0|1|2>\n");
+    printf("  mode <m1> <m2>, each open|pos|speed|0|1|2\n");
     printf("  setpoint <pos|speed> <t1> <t2>\n");
     printf("  setpoints\n");
     printf("  pid <pos|speed> <kp1 ki1 kd1 kp2 ki2 kd2> (x1000 units)\n\n");
@@ -684,8 +684,8 @@ static int cmd_dcmt(const device_info_t *info, const char *rest)
         if (rc != 0)
             return rc;
 
-        printf("DCMT state: mode=%s flags=0x%02X (estop=%u brake1=%u brake2=%u fault=%u) m1_pwm=%d m2_pwm=%d pos1=%ld pos2=%ld spd1=%s spd2=%s\n",
-               dcmt_mode_name(s.mode), s.flags,
+        printf("DCMT state: mode1=%s mode2=%s flags=0x%02X (estop=%u brake1=%u brake2=%u fault=%u) m1_pwm=%d m2_pwm=%d pos1=%ld pos2=%ld spd1=%s spd2=%s\n",
+               dcmt_mode_name(s.mode1), dcmt_mode_name(s.mode2), s.flags,
                (s.flags & DCMT_FLAG_ESTOP) ? 1u : 0u, (s.flags & DCMT_FLAG_BRAKE1) ? 1u : 0u,
                (s.flags & DCMT_FLAG_BRAKE2) ? 1u : 0u, (s.flags & DCMT_FLAG_FAULT) ? 1u : 0u,
                (int)s.m1_pwm, (int)s.m2_pwm,
@@ -770,36 +770,45 @@ static int cmd_dcmt(const device_info_t *info, const char *rest)
     if (strcmp(sub, "mode") == 0)
     {
         char tok[32];
-        uint8_t mode;
+        uint8_t modes[2];
         uint8_t caps_schema = 0;
         uint8_t caps_level = 0;
         uint32_t caps_flags = 0;
+        int i;
         query_caps_for_type(dev, DCMT_TYPE_ID, &caps_schema, &caps_level, &caps_flags);
-        rest = next_token(rest, tok, sizeof(tok));
-        if (tok[0] == '\0')
-            return -1;
 
-        if (strcmp(tok, "open") == 0 || strcmp(tok, "0") == 0)
-            mode = DCMT_MODE_OPEN_LOOP;
-        else if (strcmp(tok, "pos") == 0 || strcmp(tok, "1") == 0)
-            mode = DCMT_MODE_CLOSED_POSITION;
-        else if (strcmp(tok, "speed") == 0 || strcmp(tok, "2") == 0)
-            mode = DCMT_MODE_CLOSED_SPEED;
-        else
-            return -1;
-
-        if (mode == DCMT_MODE_CLOSED_POSITION && (caps_flags & DCMT_CAP_CLOSED_LOOP_POSITION) == 0)
+        /* One mode per motor; a motor runs a closed mode only when the
+           firmware has the loop and the motor has an encoder. */
+        for (i = 0; i < 2; i++)
         {
-            printf("DCMT closed position mode unsupported by reported capabilities.\n");
-            return -2;
-        }
-        if (mode == DCMT_MODE_CLOSED_SPEED && (caps_flags & DCMT_CAP_CLOSED_LOOP_SPEED) == 0)
-        {
-            printf("DCMT closed speed mode unsupported by reported capabilities.\n");
-            return -2;
+            const uint32_t enc = (i == 0) ? DCMT_CAP_ENCODER_M1 : DCMT_CAP_ENCODER_M2;
+            rest = next_token(rest, tok, sizeof(tok));
+            if (tok[0] == '\0')
+                return -1;
+            if (strcmp(tok, "open") == 0 || strcmp(tok, "0") == 0)
+                modes[i] = DCMT_MODE_OPEN_LOOP;
+            else if (strcmp(tok, "pos") == 0 || strcmp(tok, "1") == 0)
+                modes[i] = DCMT_MODE_CLOSED_POSITION;
+            else if (strcmp(tok, "speed") == 0 || strcmp(tok, "2") == 0)
+                modes[i] = DCMT_MODE_CLOSED_SPEED;
+            else
+                return -1;
+
+            if (modes[i] == DCMT_MODE_CLOSED_POSITION &&
+                ((caps_flags & DCMT_CAP_CLOSED_LOOP_POSITION) == 0 || (caps_flags & enc) == 0))
+            {
+                printf("DCMT motor %d: closed position mode unsupported by reported capabilities.\n", i + 1);
+                return -2;
+            }
+            if (modes[i] == DCMT_MODE_CLOSED_SPEED &&
+                ((caps_flags & DCMT_CAP_CLOSED_LOOP_SPEED) == 0 || (caps_flags & enc) == 0))
+            {
+                printf("DCMT motor %d: closed speed mode unsupported by reported capabilities.\n", i + 1);
+                return -2;
+            }
         }
 
-        return dcmt_send_set_mode(dev, mode);
+        return dcmt_send_set_mode(dev, modes[0], modes[1]);
     }
 
     if (strcmp(sub, "setpoint") == 0)

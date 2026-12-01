@@ -30,7 +30,7 @@ int bread_contracts_smoke(void)
     /* DCMT major 4: i32 positions, GET_STATE flags and GET_SETPOINTS in
        0.14.0 (major 3: the SET_PID speed gains changed units in 0.13.0;
        major 2: the SET_PID layout changed in 0.7.0). */
-    ok += (DCMT_MODULE_VER_MAJOR == 4 && RLHT_MODULE_VER_MAJOR == 1) ? 0 : 1;
+    ok += (DCMT_MODULE_VER_MAJOR == 5 && RLHT_MODULE_VER_MAJOR == 1) ? 0 : 1;
     ok += (bread_check_module_compat(1, 2, 1, 1) == 0) ? 0 : 1;
     ok += (bread_check_module_compat(2, 0, 1, 0) == -1) ? 0 : 1;
     /* The major alone decides: an older or newer minor is compatible. */
@@ -43,13 +43,14 @@ int bread_contracts_smoke(void)
     {
         uint8_t dcmt_payload[DCMT_STATE_FIXED_LEN] = {0};
         dcmt_state_result_t dcmt_state;
-        dcmt_payload[DCMT_STATE_OFF_MODE] = DCMT_MODE_OPEN_LOOP;
+        dcmt_payload[DCMT_STATE_OFF_MODE1] = DCMT_MODE_CLOSED_SPEED;
+        dcmt_payload[DCMT_STATE_OFF_MODE2] = DCMT_MODE_OPEN_LOOP;
         dcmt_payload[DCMT_STATE_OFF_M1_PWM] = 0x2A; /* 42 LE */
         dcmt_payload[DCMT_STATE_OFF_FLAGS] = DCMT_FLAG_BRAKE1;
         dcmt_payload[DCMT_STATE_OFF_POS1] = 0x00; /* 16777216 (2^24) LE: past i16 */
         dcmt_payload[DCMT_STATE_OFF_POS1 + 3] = 0x01;
         ok += (dcmt_parse_state_payload(dcmt_payload, DCMT_STATE_FIXED_LEN, &dcmt_state) == 0) ? 0 : 1;
-        ok += (dcmt_state.mode == DCMT_MODE_OPEN_LOOP) ? 0 : 1;
+        ok += (dcmt_state.mode1 == DCMT_MODE_CLOSED_SPEED && dcmt_state.mode2 == DCMT_MODE_OPEN_LOOP) ? 0 : 1;
         ok += (dcmt_state.m1_pwm == 42) ? 0 : 1;
         ok += (dcmt_state.flags == DCMT_FLAG_BRAKE1) ? 0 : 1;
         ok += (dcmt_state.pos1 == 16777216 && dcmt_state.pos2 == 0) ? 0 : 1;

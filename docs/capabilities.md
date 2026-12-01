@@ -49,8 +49,11 @@ Flags:
   advertising `DCMT_CAP_REFUSES` leaves a PWM outside that unchanged and
   refuses with `BREAD_REFUSE_UNDEFINED_VALUE`; older firmware clamps it
 - bit 1: `DCMT_CAP_BRAKE_CONTROL`
-- bit 2: `DCMT_CAP_CLOSED_LOOP_POSITION`
-- bit 3: `DCMT_CAP_CLOSED_LOOP_SPEED`
+- bit 2: `DCMT_CAP_CLOSED_LOOP_POSITION` — the firmware has the position
+  loop. Since module major 5 a motor may run it only when its
+  `DCMT_CAP_ENCODER_Mn` (bit 15 or 16) is also set
+- bit 3: `DCMT_CAP_CLOSED_LOOP_SPEED` — the firmware has the speed loop,
+  under the same per-motor rule
 - bit 4: `DCMT_CAP_PID_TUNING`
 - bit 5: `DCMT_CAP_CMD_WATCHDOG` — firmware supports the shared bus-liveness
   command watchdog (`BREAD_OP_SET_WATCHDOG` / `BREAD_OP_GET_WATCHDOG`);

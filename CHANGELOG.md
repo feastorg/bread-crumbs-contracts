@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-01
+
 ### Changed
 
 - **Breaking, DCMT:** `DCMT_MODULE_VER_MAJOR` is 5. Control modes are per

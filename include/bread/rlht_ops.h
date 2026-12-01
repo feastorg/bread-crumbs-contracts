@@ -52,7 +52,10 @@ CRUMBS_DEFINE_PAYLOAD(rlht_set_mode, 1, RLHT_SET_MODE_FIELDS)
 
 /* SET_SETPOINTS: [sp1:i16][sp2:i16], deci-degrees C. Firmware advertising
    RLHT_CAP_SETPOINT_LIMITS refuses it in open loop with
-   BREAD_REFUSE_WRONG_MODE, and refuses a setpoint above its build-time
+   BREAD_REFUSE_WRONG_MODE when either setpoint is above 0. Two setpoints
+   at or below 0 are off and may be accepted in open loop; firmware before
+   Slice_RLHT#97 refuses those too, and in open loop both heaters are off
+   either way. It refuses a setpoint above its build-time
    ceiling with BREAD_REFUSE_UNDEFINED_VALUE, storing neither; the ceiling
    is the firmware's (Slice_RLHT defaults to 500 C). Without it, any value
    is stored in either mode, and one sent in open loop heats at the next

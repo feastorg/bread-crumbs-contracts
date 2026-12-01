@@ -204,7 +204,9 @@ Flags:
   `BREAD_REFUSE_FAULT`. Thresholds are the firmware's build-time settings.
   Advertised only together with `RLHT_CAP_REFUSES`
 - bit 14: `RLHT_CAP_SETPOINT_LIMITS` — `SET_SETPOINTS` is refused
-  `BREAD_REFUSE_WRONG_MODE` in open loop and `BREAD_REFUSE_UNDEFINED_VALUE`
+  `BREAD_REFUSE_WRONG_MODE` in open loop when either setpoint is above 0
+  (two at or below 0 are off; firmware since Slice_RLHT#97 accepts them in
+  open loop, older firmware refuses them too) and `BREAD_REFUSE_UNDEFINED_VALUE`
   above the firmware's ceiling (Slice_RLHT defaults to 500 °C), storing
   neither. Advertised only together with `RLHT_CAP_REFUSES`. On firmware
   without the flag any value is stored in either mode, and one sent in open

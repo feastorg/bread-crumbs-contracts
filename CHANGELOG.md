@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Changed
+
+- RLHT `SET_SETPOINTS` text: on firmware with `RLHT_CAP_SETPOINT_LIMITS`,
+  open loop refuses it only when a setpoint is above 0. Two at or below 0
+  are off, and firmware since Slice_RLHT#97 accepts them in open loop.
+  Older firmware refuses them; a controller can treat that refusal of an
+  all-off frame in open loop as done. No wire or constant changes, and the
+  vectors are unchanged.
+
 ## [0.15.0] - 2026-12-01
 
 ### Changed

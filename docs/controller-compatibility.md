@@ -277,10 +277,17 @@ as u8 gains on firmware that does not check the length.
 ## RLHT Setpoint Limits
 
 On firmware that advertises `RLHT_CAP_SETPOINT_LIMITS`, `SET_SETPOINTS` is
-refused `BREAD_REFUSE_WRONG_MODE` in open loop and
-`BREAD_REFUSE_UNDEFINED_VALUE` above the firmware's ceiling, and nothing is
-stored. Switch to closed loop first, then send the setpoint; closed loop with
-setpoint 0 is off.
+refused `BREAD_REFUSE_WRONG_MODE` in open loop when either setpoint is above
+0, and `BREAD_REFUSE_UNDEFINED_VALUE` above the firmware's ceiling, and
+nothing is stored. Switch to closed loop first, then send the setpoint;
+closed loop with setpoint 0 is off.
+
+Two setpoints at or below 0 are off. Firmware since Slice_RLHT#97 accepts
+them in open loop too, so a "heaters off" frame succeeds in either mode.
+Older firmware refuses them `BREAD_REFUSE_WRONG_MODE` in open loop. Both
+heaters' targets are already off there, since entering open loop zeroes them
+(Slice_RLHT#94), so a controller can treat that refusal of an all-off frame
+in open loop as done.
 
 ## Latched Faults
 

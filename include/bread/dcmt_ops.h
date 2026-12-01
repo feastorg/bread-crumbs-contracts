@@ -31,17 +31,20 @@ extern "C"
 #define DCMT_OPS(X)                                                      \
     X(DCMT_OP_SET_OPEN_LOOP, 0x01) /* dcmt_set_open_loop, 4 bytes */     \
     X(DCMT_OP_SET_BRAKE, 0x02)     /* dcmt_set_brake, 2 bytes */         \
-    X(DCMT_OP_SET_MODE, 0x03)      /* dcmt_set_mode, 1 byte */           \
+    X(DCMT_OP_SET_MODE, 0x03)      /* dcmt_set_mode, 2 bytes */          \
     X(DCMT_OP_SET_SETPOINT, 0x04)  /* dcmt_set_setpoint, 9 bytes */      \
     X(DCMT_OP_SET_PID, 0x05)       /* dcmt_set_pid, 13 bytes */          \
     X(DCMT_OP_SET_SPEED_FF, 0x06)  /* dcmt_set_speed_ff, 8 bytes */      \
-    X(DCMT_OP_GET_STATE, 0x80)     /* reply dcmt_state, 19 bytes */      \
+    X(DCMT_OP_GET_STATE, 0x80)     /* reply dcmt_state, 20 bytes */      \
     X(DCMT_OP_GET_INPUTS, 0x81)    /* reply dcmt_inputs, 10 bytes */     \
     X(DCMT_OP_GET_SETPOINTS, 0x83) /* reply dcmt_setpoints, 12 bytes */
 CRUMBS_DEFINE_FAMILY(DCMT, 0x02, DCMT_OPS)
 BREAD_CHECK_FAMILY_OPS(DCMT, DCMT_OPS)
 
-/* Major 4 since contracts 0.14.0 (#73): encoder positions and position
+/* Major 5 since contracts 0.15.0 (#88): control modes are per motor.
+   SET_MODE is 2 bytes, [mode1][mode2], and GET_STATE is 20 bytes, with a
+   mode byte per motor in place of the one board-wide mode.
+   Major 4 since contracts 0.14.0 (#73): encoder positions and position
    targets are 32-bit. GET_STATE is 19 bytes, with i32 positions and a flags
    byte in place of brakes and estop, and no setpoints; GET_SETPOINTS reports
    both loops' setpoints; SET_SETPOINT has one 9-byte form with i32 targets,
@@ -57,7 +60,7 @@ BREAD_CHECK_FAMILY_OPS(DCMT, DCMT_OPS)
    Major 2 since contracts 0.7.0: SET_PID changed layout (u16 gains x1000
    and a loop selector) and GET_STATE gained estop_count. A controller
    built for one major refuses firmware reporting another. */
-#define DCMT_MODULE_VER_MAJOR 4
+#define DCMT_MODULE_VER_MAJOR 5
 #define DCMT_MODULE_VER_MINOR 0
 #define DCMT_MODULE_VER_PATCH 0
 
@@ -66,16 +69,40 @@ BREAD_CHECK_FAMILY_OPS(DCMT, DCMT_OPS)
 CRUMBS_DEFINE_PAYLOAD(dcmt_set_open_loop, 4, DCMT_SET_OPEN_LOOP_FIELDS)
 /* An open-loop PWM is -DCMT_PWM_MAX to DCMT_PWM_MAX, inclusive. Firmware
    advertising DCMT_CAP_REFUSES leaves a PWM outside it unchanged and refuses
-   with BREAD_REFUSE_UNDEFINED_VALUE; older firmware clamps it. */
+   with BREAD_REFUSE_UNDEFINED_VALUE; older firmware clamps it.
+   Each motor takes its PWM only in DCMT_MODE_OPEN_LOOP. A motor in a closed
+   mode must be sent 0: a nonzero PWM for it refuses the frame with
+   BREAD_REFUSE_WRONG_MODE, and neither motor's PWM is applied. Until module
+   major 4, any SET_OPEN_LOOP outside open loop was refused. */
 #define DCMT_PWM_MAX 255
 
 /* SET_BRAKE: [m1_brake:u8][m2_brake:u8] */
 #define DCMT_SET_BRAKE_FIELDS(X) X(u8, m1_brake) X(u8, m2_brake)
 CRUMBS_DEFINE_PAYLOAD(dcmt_set_brake, 2, DCMT_SET_BRAKE_FIELDS)
 
-/* SET_MODE: [mode:u8] (DCMT_MODE_*) */
-#define DCMT_SET_MODE_FIELDS(X) X(u8, mode)
-CRUMBS_DEFINE_PAYLOAD(dcmt_set_mode, 1, DCMT_SET_MODE_FIELDS)
+/*
+ * SET_MODE (2 bytes): [mode1:u8][mode2:u8], each DCMT_MODE_*, for motor 1
+ * and motor 2.
+ *
+ * Both motors in one frame, so a controller puts the board in open loop with
+ * one transaction, [DCMT_MODE_OPEN_LOOP][DCMT_MODE_OPEN_LOOP]. A motor may run
+ * a closed mode only when the firmware has that loop
+ * (DCMT_CAP_CLOSED_LOOP_POSITION, DCMT_CAP_CLOSED_LOOP_SPEED) and the motor
+ * has an encoder (DCMT_CAP_ENCODER_M1, DCMT_CAP_ENCODER_M2).
+ *
+ * If either motor can't run its mode, firmware refuses the frame and changes
+ * neither motor: BREAD_REFUSE_NOT_BUILT for a closed mode the motor can't
+ * run, BREAD_REFUSE_UNDEFINED_VALUE for a value that is no DCMT_MODE_*. It
+ * refuses a payload of any other length with BREAD_REFUSE_MALFORMED.
+ *
+ * Until module major 4 the payload was [mode:u8], one mode for both motors.
+ */
+#define DCMT_SET_MODE_FIELDS(X) X(u8, mode1) X(u8, mode2)
+CRUMBS_DEFINE_PAYLOAD(dcmt_set_mode, 2, DCMT_SET_MODE_FIELDS)
+
+#define DCMT_SET_MODE_PAYLOAD_LEN 2
+CRUMBS_STATIC_ASSERT(DCMT_SET_MODE_PAYLOAD_LEN == dcmt_set_mode_wire_size,
+                     "DCMT_SET_MODE_PAYLOAD_LEN must equal the dcmt_set_mode field list");
 
 /*
  * SET_SETPOINT (9 bytes): [loop:u8][target1:i32][target2:i32]
@@ -203,9 +230,13 @@ CRUMBS_STATIC_ASSERT(DCMT_SET_SPEED_FF_PAYLOAD_LEN == dcmt_set_speed_ff_wire_siz
 /* SET_SPEED_FF trim: no bound on the PI trim. */
 #define DCMT_SPEED_FF_TRIM_UNBOUNDED 255
 
-// Fixed GET_STATE payload layout (19 bytes):
-// [mode:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32]
+// Fixed GET_STATE payload layout (20 bytes):
+// [mode1:u8][mode2:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32]
 // [spd1:i16][spd2:i16][estop_count:u8]
+//
+// mode1/mode2 are each motor's DCMT_MODE_*, as SET_MODE set them. A hold
+// (e-stop, watchdog trip, latched fault) brakes both motors and leaves the
+// modes as they were.
 //
 // flags is DCMT_FLAG_*: the e-stop input, each motor's brake, and whether a
 // fault is latched; the other bits are reserved and read 0.
@@ -222,44 +253,48 @@ CRUMBS_STATIC_ASSERT(DCMT_SET_SPEED_FF_PAYLOAD_LEN == dcmt_set_speed_ff_wire_siz
 // (like the watchdog's trip_count), so a controller sees a press it did not
 // poll during.
 //
-// The setpoints are in GET_SETPOINTS. Until module major 3 GET_STATE was 20
+// The setpoints are in GET_SETPOINTS. Until module major 4 GET_STATE was 19
+// bytes, with one board-wide [mode] in place of [mode1][mode2]. Until
+// module major 3 it was 20
 // bytes: [mode][m1_pwm][m2_pwm][sp1][sp2][pos1][pos2][spd1][spd2][brakes]
 // [estop][estop_count], with i16 setpoints and positions, and major 1 sent
 // the first 19 of those.
 //
 // Field validity:
-//   Always valid (never sentinel): mode, flags, m1_pwm, m2_pwm, pos1, pos2,
-//   estop_count
+//   Always valid (never sentinel): mode1, mode2, flags, m1_pwm, m2_pwm, pos1,
+//   pos2, estop_count
 //   Sentinel-eligible (may be BREAD_INVALID_I16):
-//     spd1/spd2 -> BREAD_INVALID_I16 unless mode == DCMT_MODE_CLOSED_SPEED
+//     spdN -> BREAD_INVALID_I16 unless modeN == DCMT_MODE_CLOSED_SPEED
 // Use BREAD_IS_VALID_I16() before consuming sentinel-eligible fields.
 #define DCMT_STATE_FIELDS(X)                                                     \
-    X(u8, mode)    /* DCMT_MODE_* */                                             \
+    X(u8, mode1)   /* motor 1's DCMT_MODE_* */                                   \
+    X(u8, mode2)   /* motor 2's DCMT_MODE_* */                                   \
     X(u8, flags)   /* DCMT_FLAG_* */                                             \
     X(i16, m1_pwm) /* current PWM output, always valid */                        \
     X(i16, m2_pwm)                                                               \
     X(i32, pos1)   /* encoder count, wraps modulo 2^32; always populated */      \
     X(i32, pos2)                                                                 \
-    X(i16, spd1)   /* tachometer speed; BREAD_INVALID_I16 unless CLOSED_SPEED */ \
+    X(i16, spd1)   /* speed; BREAD_INVALID_I16 unless that motor is CLOSED_SPEED */ \
     X(i16, spd2)                                                                 \
     X(u8, estop_count) /* e-stop presses since boot, wraps at 255 */
-CRUMBS_DEFINE_PAYLOAD(dcmt_state, 19, DCMT_STATE_FIELDS)
+CRUMBS_DEFINE_PAYLOAD(dcmt_state, 20, DCMT_STATE_FIELDS)
 
 /* The parser's result is the payload struct itself. */
 typedef dcmt_state_t dcmt_state_result_t;
 
 /* Byte offsets of the GET_STATE fields, for code that reads the payload
    directly; tests/payload_roundtrip checks each against dcmt_state_pack(). */
-#define DCMT_STATE_OFF_MODE 0
-#define DCMT_STATE_OFF_FLAGS 1
-#define DCMT_STATE_OFF_M1_PWM 2
-#define DCMT_STATE_OFF_M2_PWM 4
-#define DCMT_STATE_OFF_POS1 6
-#define DCMT_STATE_OFF_POS2 10
-#define DCMT_STATE_OFF_SPD1 14
-#define DCMT_STATE_OFF_SPD2 16
-#define DCMT_STATE_OFF_ESTOP_COUNT 18
-#define DCMT_STATE_FIXED_LEN 19
+#define DCMT_STATE_OFF_MODE1 0
+#define DCMT_STATE_OFF_MODE2 1
+#define DCMT_STATE_OFF_FLAGS 2
+#define DCMT_STATE_OFF_M1_PWM 3
+#define DCMT_STATE_OFF_M2_PWM 5
+#define DCMT_STATE_OFF_POS1 7
+#define DCMT_STATE_OFF_POS2 11
+#define DCMT_STATE_OFF_SPD1 15
+#define DCMT_STATE_OFF_SPD2 17
+#define DCMT_STATE_OFF_ESTOP_COUNT 19
+#define DCMT_STATE_FIXED_LEN 20
 CRUMBS_STATIC_ASSERT(DCMT_STATE_FIXED_LEN == dcmt_state_wire_size,
                      "DCMT_STATE_FIXED_LEN must equal the dcmt_state field list");
 
@@ -363,6 +398,8 @@ CRUMBS_STATIC_ASSERT(DCMT_INPUTS_FIXED_LEN == dcmt_inputs_wire_size,
 
 #define DCMT_CAP_OPEN_LOOP_CONTROL ((uint32_t)1u << 0)
 #define DCMT_CAP_BRAKE_CONTROL ((uint32_t)1u << 1)
+/* The firmware has the position or speed loop. Since module major 5 a motor
+   may run it only when its DCMT_CAP_ENCODER_Mn is also set. */
 #define DCMT_CAP_CLOSED_LOOP_POSITION ((uint32_t)1u << 2)
 #define DCMT_CAP_CLOSED_LOOP_SPEED ((uint32_t)1u << 3)
 #define DCMT_CAP_PID_TUNING ((uint32_t)1u << 4)
@@ -476,13 +513,15 @@ static inline int dcmt_send_set_brake(const crumbs_device_t *dev, uint8_t m1_bra
     return crumbs_controller_send(dev->ctx, dev->addr, &msg, dev->write_fn, dev->io);
 }
 
-static inline int dcmt_send_set_mode(const crumbs_device_t *dev, uint8_t mode)
+/* mode1 and mode2 are DCMT_MODE_*, for motor 1 and motor 2. */
+static inline int dcmt_send_set_mode(const crumbs_device_t *dev, uint8_t mode1, uint8_t mode2)
 {
     crumbs_message_t msg;
     dcmt_set_mode_t v;
     if (dcmt_validate_write_device(dev) != 0)
         return -1;
-    v.mode = mode;
+    v.mode1 = mode1;
+    v.mode2 = mode2;
     crumbs_msg_init(&msg, DCMT_TYPE_ID, DCMT_OP_SET_MODE);
     if (dcmt_set_mode_pack(&msg, &v) != 0)
         return -1;
@@ -697,6 +736,21 @@ static inline int dcmt_parse_set_pid_payload(const uint8_t *data, uint8_t data_l
     if (data_len != DCMT_SET_PID_PAYLOAD_LEN)
         return -1;
     return dcmt_set_pid_unpack(data, data_len, out);
+}
+
+/*
+ * Parse a SET_MODE payload, for the Slice. The payload must be exactly
+ * DCMT_SET_MODE_PAYLOAD_LEN bytes; anything else returns -1 and leaves out
+ * untouched, and firmware refuses it with BREAD_REFUSE_MALFORMED. It does
+ * not check the modes: firmware refuses those (SET_MODE above).
+ */
+static inline int dcmt_parse_set_mode_payload(const uint8_t *data, uint8_t data_len, dcmt_set_mode_t *out)
+{
+    if (!data || !out)
+        return -1;
+    if (data_len != DCMT_SET_MODE_PAYLOAD_LEN)
+        return -1;
+    return dcmt_set_mode_unpack(data, data_len, out);
 }
 
 /*

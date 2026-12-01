@@ -2,6 +2,37 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking, DCMT:** `DCMT_MODULE_VER_MAJOR` is 5. Control modes are per
+  motor, so one motor can run closed loop while the other stays open loop
+  (#88).
+  - **SET_MODE** is 2 bytes, `[mode1:u8][mode2:u8]`. If either motor can't
+    run its mode, the frame is refused (`NOT_BUILT` or `UNDEFINED_VALUE`) and
+    neither motor changes. The 1-byte form is refused `MALFORMED`.
+    - C: `dcmt_send_set_mode(dev, mode1, mode2)`, `DCMT_SET_MODE_PAYLOAD_LEN`
+      and `dcmt_parse_set_mode_payload()` (exact length) for the firmware.
+    - Python: `dcmt_send_set_mode(mode1, mode2)` and
+      `DCMT_SET_MODE_PAYLOAD_LEN`.
+  - **GET_STATE** is 20 bytes:
+    `[mode1:u8][mode2:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32][spd1:i16][spd2:i16][estop_count:u8]`.
+    `spdN` is valid when `modeN` is `DCMT_MODE_CLOSED_SPEED`.
+    `DCMT_STATE_OFF_MODE` is replaced by `DCMT_STATE_OFF_MODE1` and `_MODE2`,
+    and every later offset moves by one.
+  - **SET_OPEN_LOOP** keeps its layout. A motor in a closed mode must be sent
+    0; a nonzero PWM for it refuses the frame `WRONG_MODE` with neither PWM
+    applied.
+  - **Caps:** `DCMT_CAP_CLOSED_LOOP_POSITION` and `_SPEED` mean the firmware
+    has the loop. A motor may run it only when its `DCMT_CAP_ENCODER_Mn` is
+    also set.
+  - **What breaks for controllers:** reading `mode` from GET_STATE, and
+    calling `dcmt_send_set_mode()` with one mode. A controller built against
+    0.14.0 refuses major 5 firmware. RLHT is unchanged.
+  - **The golden vectors that change:** the `DCMT_MODULE_VER_MAJOR`
+    constant, the SET_MODE encode vectors, every GET_STATE parse vector and
+    the state offsets. Added: `DCMT_SET_MODE_PAYLOAD_LEN` and a mixed-mode
+    GET_STATE vector.
+
 ## [0.14.0] - 2026-11-30
 
 ### Changed

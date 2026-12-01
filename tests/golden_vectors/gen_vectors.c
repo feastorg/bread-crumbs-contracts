@@ -245,11 +245,13 @@ static void emit_constants(void)
     CONST(DCMT_SET_SPEED_FF_PAYLOAD_LEN);
     CONST(DCMT_SPEED_FF_TRIM_UNBOUNDED);
     CONST(DCMT_SET_SETPOINT_PAYLOAD_LEN);
+    CONST(DCMT_SET_MODE_PAYLOAD_LEN);
     CONST(DCMT_FAULT_M1_STALL);
     CONST(DCMT_FAULT_M2_STALL);
     CONST(DCMT_PID_LOOP_POSITION);
     CONST(DCMT_PID_LOOP_SPEED);
-    CONST(DCMT_STATE_OFF_MODE);
+    CONST(DCMT_STATE_OFF_MODE1);
+    CONST(DCMT_STATE_OFF_MODE2);
     CONST(DCMT_STATE_OFF_FLAGS);
     CONST(DCMT_STATE_OFF_M1_PWM);
     CONST(DCMT_STATE_OFF_M2_PWM);
@@ -449,12 +451,12 @@ static void vec_dcmt_send_set_brake(uint8_t b1, uint8_t b2)
                 dcmt_send_set_brake(&g_dev, b1, b2));
 }
 
-static void vec_dcmt_send_set_mode(uint8_t mode)
+static void vec_dcmt_send_set_mode(uint8_t mode1, uint8_t mode2)
 {
     char a[64];
-    ARGS(a, "\"mode\": %u", mode);
+    ARGS(a, "\"mode1\": %u, \"mode2\": %u", mode1, mode2);
     emit_encode("dcmt_send_set_mode", a, "DCMT_TYPE_ID", "DCMT_OP_SET_MODE",
-                dcmt_send_set_mode(&g_dev, mode));
+                dcmt_send_set_mode(&g_dev, mode1, mode2));
 }
 
 static void vec_dcmt_send_set_setpoint(uint8_t loop, int32_t t1, int32_t t2)
@@ -582,10 +584,11 @@ static void emit_encode_vectors(void)
     vec_dcmt_send_set_brake(1, 0);
     vec_dcmt_send_set_brake(255, 255);
 
-    vec_dcmt_send_set_mode(DCMT_MODE_OPEN_LOOP);
-    vec_dcmt_send_set_mode(DCMT_MODE_CLOSED_POSITION);
-    vec_dcmt_send_set_mode(DCMT_MODE_CLOSED_SPEED);
-    vec_dcmt_send_set_mode(255);
+    vec_dcmt_send_set_mode(DCMT_MODE_OPEN_LOOP, DCMT_MODE_OPEN_LOOP);
+    vec_dcmt_send_set_mode(DCMT_MODE_CLOSED_SPEED, DCMT_MODE_OPEN_LOOP);
+    vec_dcmt_send_set_mode(DCMT_MODE_OPEN_LOOP, DCMT_MODE_CLOSED_POSITION);
+    vec_dcmt_send_set_mode(DCMT_MODE_CLOSED_POSITION, DCMT_MODE_CLOSED_SPEED);
+    vec_dcmt_send_set_mode(255, 0x80);
 
     /* Position and speed targets; the position range's ends; values past
        i16 with every byte distinct (catches byte order and i16 truncation);
@@ -732,7 +735,8 @@ static void vec_dcmt_parse_state(const crumbs_message_t *reply, uint8_t len)
         return;
 
     result_begin();
-    RESULT_FIELD("mode", r.mode, 0);
+    RESULT_FIELD("mode1", r.mode1, 0);
+    RESULT_FIELD("mode2", r.mode2, 0);
     RESULT_FIELD("flags", r.flags, 0);
     RESULT_FIELD("m1_pwm", r.m1_pwm, 0);
     RESULT_FIELD("m2_pwm", r.m2_pwm, 0);
@@ -744,12 +748,13 @@ static void vec_dcmt_parse_state(const crumbs_message_t *reply, uint8_t len)
     result_end();
 }
 
-static void dcmt_state_reply(crumbs_message_t *m, uint8_t mode, uint8_t flags,
+static void dcmt_state_reply(crumbs_message_t *m, uint8_t mode1, uint8_t mode2, uint8_t flags,
                              int16_t m1_pwm, int16_t m2_pwm, int32_t pos1, int32_t pos2,
                              int16_t spd1, int16_t spd2, uint8_t estop_count)
 {
     crumbs_msg_init(m, DCMT_TYPE_ID, DCMT_OP_GET_STATE);
-    crumbs_msg_add_u8(m, mode);
+    crumbs_msg_add_u8(m, mode1);
+    crumbs_msg_add_u8(m, mode2);
     crumbs_msg_add_u8(m, flags);
     crumbs_msg_add_i16(m, m1_pwm);
     crumbs_msg_add_i16(m, m2_pwm);
@@ -950,29 +955,41 @@ static void emit_parse_vectors(void)
     crumbs_msg_add_u8(&m, 0xBB);
     vec_rlht_parse_state(&m, m.data_len);
 
-    /* DCMT GET_STATE: closed-speed, open-loop braked and e-stopped with speed
-       sentinels, positions past i16, extremes, zero, short, empty. */
-    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, DCMT_FLAG_BRAKE2, 100, -100, 1234, -1234, 60, -60, 3);
+    /* DCMT GET_STATE: both motors closed-speed, mixed (motor 1 speed, motor 2
+       open loop, motor 2's speed the sentinel), open-loop braked and
+       e-stopped with speed sentinels, positions past i16, extremes, zero,
+       short, empty. */
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, DCMT_MODE_CLOSED_SPEED, DCMT_FLAG_BRAKE2, 100, -100, 1234,
+                     -1234, 60, -60, 3);
     vec_dcmt_parse_state(&m, m.data_len);
-    dcmt_state_reply(&m, DCMT_MODE_OPEN_LOOP, DCMT_FLAG_ESTOP | DCMT_FLAG_BRAKE1 | DCMT_FLAG_BRAKE2,
-                     255, -255, 0, 0, BREAD_INVALID_I16, BREAD_INVALID_I16, 1);
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, DCMT_MODE_OPEN_LOOP, 0, 180, 120, 90000, 0, 150,
+                     BREAD_INVALID_I16, 0);
     vec_dcmt_parse_state(&m, m.data_len);
-    dcmt_state_reply(&m, DCMT_MODE_CLOSED_POSITION, DCMT_FLAG_FAULT, 0, 0, 100000, -16777216, 0, 0, 0);
+    dcmt_state_reply(&m, DCMT_MODE_OPEN_LOOP, DCMT_MODE_OPEN_LOOP,
+                     DCMT_FLAG_ESTOP | DCMT_FLAG_BRAKE1 | DCMT_FLAG_BRAKE2, 255, -255, 0, 0, BREAD_INVALID_I16,
+                     BREAD_INVALID_I16, 1);
     vec_dcmt_parse_state(&m, m.data_len);
-    dcmt_state_reply(&m, DCMT_MODE_CLOSED_POSITION, 0xFF, INT16_MIN, INT16_MAX,
-                     INT32_MIN, INT32_MAX, -1, 1, 255);
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_POSITION, DCMT_MODE_CLOSED_POSITION, DCMT_FLAG_FAULT, 0, 0, 100000,
+                     -16777216, 0, 0, 0);
     vec_dcmt_parse_state(&m, m.data_len);
-    dcmt_state_reply(&m, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_POSITION, DCMT_MODE_OPEN_LOOP, 0xFF, INT16_MIN, INT16_MAX, INT32_MIN,
+                     INT32_MAX, -1, 1, 255);
+    vec_dcmt_parse_state(&m, m.data_len);
+    dcmt_state_reply(&m, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     vec_dcmt_parse_state(&m, m.data_len);
     /* Every u8 field above 0x7F and distinct, and each i32 with four distinct
        bytes: catches i8 reads, swaps and byte order. */
-    dcmt_state_reply(&m, 0x80, 0x81, 1, 2, 0x01020304, -0x05060708, 7, 8, 0x83);
+    dcmt_state_reply(&m, 0x80, 0x84, 0x81, 1, 2, 0x01020304, -0x05060708, 7, 8, 0x83);
     vec_dcmt_parse_state(&m, m.data_len);
     vec_dcmt_parse_state(&m, (uint8_t)(m.data_len - 1));
     vec_dcmt_parse_state(&m, 0);
-    /* One trailing byte (20, the module major 3 length): dcmt_parse_state_payload()
-       requires the exact length and rejects it. */
-    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, DCMT_FLAG_BRAKE2, 100, -100, 1234, -1234, 60, -60, 3);
+    /* One byte short (19, the module major 4 length) and one trailing byte:
+       dcmt_parse_state_payload() requires the exact length and rejects both. */
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, DCMT_MODE_CLOSED_SPEED, DCMT_FLAG_BRAKE2, 100, -100, 1234,
+                     -1234, 60, -60, 3);
+    vec_dcmt_parse_state(&m, (uint8_t)(m.data_len - 1));
+    dcmt_state_reply(&m, DCMT_MODE_CLOSED_SPEED, DCMT_MODE_CLOSED_SPEED, DCMT_FLAG_BRAKE2, 100, -100, 1234,
+                     -1234, 60, -60, 3);
     crumbs_msg_add_u8(&m, 0xAA);
     vec_dcmt_parse_state(&m, m.data_len);
 

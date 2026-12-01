@@ -77,6 +77,7 @@ __all__ = [
     "DCMT_SETPOINTS_OFF_POS_SP2",
     "DCMT_SETPOINTS_OFF_SPD_SP1",
     "DCMT_SETPOINTS_OFF_SPD_SP2",
+    "DCMT_SET_MODE_PAYLOAD_LEN",
     "DCMT_SET_PID_PAYLOAD_LEN",
     "DCMT_SET_SETPOINT_PAYLOAD_LEN",
     "DCMT_SET_SPEED_FF_OFF_RPM_PER_PWM1",
@@ -93,7 +94,8 @@ __all__ = [
     "DCMT_STATE_OFF_FLAGS",
     "DCMT_STATE_OFF_M1_PWM",
     "DCMT_STATE_OFF_M2_PWM",
-    "DCMT_STATE_OFF_MODE",
+    "DCMT_STATE_OFF_MODE1",
+    "DCMT_STATE_OFF_MODE2",
     "DCMT_STATE_OFF_POS1",
     "DCMT_STATE_OFF_POS2",
     "DCMT_STATE_OFF_SPD1",
@@ -126,6 +128,8 @@ __all__ = [
 
 DCMT_TYPE_ID = 0x02
 
+#: Major 5 since contracts 0.15.0: control modes are per motor; SET_MODE is
+#: ``[mode1][mode2]`` and GET_STATE (20 bytes) has a mode byte per motor.
 #: Major 4 since contracts 0.14.0: 32-bit encoder positions and position
 #: targets; GET_STATE has a flags byte and no setpoints, GET_SETPOINTS reports
 #: both loops' setpoints, and SET_SETPOINT has one 9-byte form. A major-1
@@ -136,7 +140,7 @@ DCMT_TYPE_ID = 0x02
 #: rule makes breaking. Major 2 since contracts 0.7.0: SET_PID changed
 #: layout. A controller built for one major refuses firmware reporting
 #: another.
-DCMT_MODULE_VER_MAJOR = 4
+DCMT_MODULE_VER_MAJOR = 5
 DCMT_MODULE_VER_MINOR = 0
 DCMT_MODULE_VER_PATCH = 0
 
@@ -188,24 +192,33 @@ DCMT_SET_SETPOINT_PAYLOAD_LEN = 9
 DCMT_POSITION_TARGET_MAX = 16777215
 DCMT_SPEED_TARGET_MAX = 32767
 
-#: GET_STATE payload (19 bytes):
-#: ``[mode:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32]``
+#: GET_STATE payload (20 bytes):
+#: ``[mode1:u8][mode2:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32]``
 #: ``[spd1:i16][spd2:i16][estop_count:u8]``.
 #: ``flags`` is ``DCMT_FLAG_*``. ``pos1``/``pos2`` are the encoder counts
 #: where ``DCMT_CAP_ENCODER_M1``/``_M2`` is advertised (0 otherwise), and
 #: wrap modulo 2**32. ``estop_count`` counts e-stop presses since boot and
-#: wraps at 255. ``spd1``/``spd2`` are ``BREAD_INVALID_I16`` unless
-#: ``DCMT_MODE_CLOSED_SPEED``. The setpoints are in GET_SETPOINTS.
-DCMT_STATE_OFF_MODE = 0
-DCMT_STATE_OFF_FLAGS = 1
-DCMT_STATE_OFF_M1_PWM = 2
-DCMT_STATE_OFF_M2_PWM = 4
-DCMT_STATE_OFF_POS1 = 6
-DCMT_STATE_OFF_POS2 = 10
-DCMT_STATE_OFF_SPD1 = 14
-DCMT_STATE_OFF_SPD2 = 16
-DCMT_STATE_OFF_ESTOP_COUNT = 18
-DCMT_STATE_FIXED_LEN = 19
+#: wraps at 255. ``modeN`` is motor N's ``DCMT_MODE_*``, and ``spdN`` is
+#: ``BREAD_INVALID_I16`` unless ``modeN`` is ``DCMT_MODE_CLOSED_SPEED``. The
+#: setpoints are in GET_SETPOINTS.
+DCMT_STATE_OFF_MODE1 = 0
+DCMT_STATE_OFF_MODE2 = 1
+DCMT_STATE_OFF_FLAGS = 2
+DCMT_STATE_OFF_M1_PWM = 3
+DCMT_STATE_OFF_M2_PWM = 5
+DCMT_STATE_OFF_POS1 = 7
+DCMT_STATE_OFF_POS2 = 11
+DCMT_STATE_OFF_SPD1 = 15
+DCMT_STATE_OFF_SPD2 = 17
+DCMT_STATE_OFF_ESTOP_COUNT = 19
+DCMT_STATE_FIXED_LEN = 20
+
+#: SET_MODE payload (2 bytes): ``[mode1:u8][mode2:u8]``, each ``DCMT_MODE_*``.
+#: Both motors in one frame. A motor runs a closed mode only when the firmware
+#: has that loop (``DCMT_CAP_CLOSED_LOOP_*``) and the motor has an encoder
+#: (``DCMT_CAP_ENCODER_Mn``). If either motor can't, firmware refuses the
+#: frame and changes neither.
+DCMT_SET_MODE_PAYLOAD_LEN = 2
 
 #: GET_STATE flags; ESTOP and FAULT sit where ``RLHT_FLAG_*`` has them.
 DCMT_FLAG_ESTOP = 0x01
@@ -257,6 +270,8 @@ DCMT_MODE_CLOSED_SPEED = 0x02
 #: Firmware advertising ``DCMT_CAP_REFUSES`` leaves a PWM outside it unchanged
 #: and refuses with ``BREAD_REFUSE_UNDEFINED_VALUE``; older firmware clamps it.
 #: The encoder checks only the wire type, so a value outside it still encodes.
+#: A motor in a closed mode must be sent 0: a nonzero PWM for it refuses the
+#: frame with ``BREAD_REFUSE_WRONG_MODE``, and neither PWM is applied.
 DCMT_PWM_MAX = 255
 
 DCMT_CAP_LEVEL_1 = 0x01
@@ -265,6 +280,8 @@ DCMT_CAP_LEVEL_3 = 0x03
 
 DCMT_CAP_OPEN_LOOP_CONTROL = 1 << 0
 DCMT_CAP_BRAKE_CONTROL = 1 << 1
+#: The firmware has the position or speed loop; a motor may run it only when
+#: its ``DCMT_CAP_ENCODER_Mn`` is also set.
 DCMT_CAP_CLOSED_LOOP_POSITION = 1 << 2
 DCMT_CAP_CLOSED_LOOP_SPEED = 1 << 3
 DCMT_CAP_PID_TUNING = 1 << 4
@@ -314,7 +331,7 @@ DCMT_FAULT_M2_STALL = 0x02
 
 DCMT_CAP_BASELINE_FLAGS = DCMT_CAP_OPEN_LOOP_CONTROL | DCMT_CAP_BRAKE_CONTROL
 
-_STATE = struct.Struct("<BBhhiihhB")
+_STATE = struct.Struct("<BBBhhiihhB")
 assert _STATE.size == DCMT_STATE_FIXED_LEN
 _SETPOINTS = struct.Struct("<iihh")
 assert _SETPOINTS.size == DCMT_SETPOINTS_FIXED_LEN
@@ -323,6 +340,7 @@ assert _INPUTS.size == DCMT_INPUTS_FIXED_LEN
 
 _U8 = struct.Struct("<B")
 _U8_U8 = struct.Struct("<BB")
+assert _U8_U8.size == DCMT_SET_MODE_PAYLOAD_LEN
 _U16 = struct.Struct("<H")
 _I16_I16 = struct.Struct("<hh")
 _PID = struct.Struct("<BHHHHHH")
@@ -338,7 +356,9 @@ assert _SETPOINT.size == DCMT_SET_SETPOINT_PAYLOAD_LEN
 class DcmtStateResult:
     """``dcmt_state_result_t``."""
 
-    mode: int
+    #: Each motor's ``DCMT_MODE_*``.
+    mode1: int
+    mode2: int
     #: ``DCMT_FLAG_*``: the e-stop input, each brake, a latched fault.
     flags: int
     #: Current PWM output, always valid.
@@ -347,7 +367,7 @@ class DcmtStateResult:
     #: Encoder count, always populated; wraps modulo 2**32.
     pos1: int
     pos2: int
-    #: Tachometer speed; ``BREAD_INVALID_I16`` unless CLOSED_SPEED.
+    #: Speed; ``BREAD_INVALID_I16`` unless that motor is CLOSED_SPEED.
     spd1: int
     spd2: int
     #: E-stop presses since boot, wrapping at 255.
@@ -391,9 +411,9 @@ def dcmt_send_set_brake(m1_brake: int, m2_brake: int) -> bytes:
     return _U8_U8.pack(u8("m1_brake", m1_brake), u8("m2_brake", m2_brake))
 
 
-def dcmt_send_set_mode(mode: int) -> bytes:
-    """``DCMT_OP_SET_MODE`` payload: ``[mode:u8]`` (``DCMT_MODE_*``)."""
-    return _U8.pack(u8("mode", mode))
+def dcmt_send_set_mode(mode1: int, mode2: int) -> bytes:
+    """``DCMT_OP_SET_MODE`` payload: ``[mode1:u8][mode2:u8]`` (``DCMT_MODE_*``)."""
+    return _U8_U8.pack(u8("mode1", mode1), u8("mode2", mode2))
 
 
 def dcmt_send_set_setpoint(loop: int, target1: int, target2: int) -> bytes:

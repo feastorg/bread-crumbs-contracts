@@ -47,7 +47,8 @@ RANGE_CASES: list[tuple[Callable[..., bytes], dict[str, int], str, tuple[int, in
     (bcc.dcmt_send_set_open_loop, {"m1_pwm": 0, "m2_pwm": 0}, "m2_pwm", I16),
     (bcc.dcmt_send_set_brake, {"m1_brake": 0, "m2_brake": 0}, "m1_brake", U8),
     (bcc.dcmt_send_set_brake, {"m1_brake": 0, "m2_brake": 0}, "m2_brake", U8),
-    (bcc.dcmt_send_set_mode, {"mode": 0}, "mode", U8),
+    (bcc.dcmt_send_set_mode, {"mode1": 0, "mode2": 0}, "mode1", U8),
+    (bcc.dcmt_send_set_mode, {"mode1": 0, "mode2": 0}, "mode2", U8),
     (bcc.dcmt_send_set_setpoint, SETPOINT_OK, "loop", U8),
     (bcc.dcmt_send_set_setpoint, SETPOINT_OK, "target1", I32),
     (bcc.dcmt_send_set_setpoint, SETPOINT_OK, "target2", I32),
@@ -165,7 +166,7 @@ def test_parser_rejects_every_shorter_length(vec: dict[str, Any]) -> None:
 def test_results_are_frozen() -> None:
     state = bcc.dcmt_parse_state_payload(bytes(bcc.DCMT_STATE_FIXED_LEN))
     with pytest.raises(dataclasses.FrozenInstanceError):
-        state.mode = 1  # pyright: ignore[reportAttributeAccessIssue]
+        state.mode1 = 1  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def test_sentinel_helpers() -> None:

@@ -30,6 +30,45 @@ If `GET_CAPS` fails:
 
 Generation mapping is informational only; runtime caps remain authoritative.
 
+## DCMT Module Major 5
+
+Contracts 0.15.0 set `DCMT_MODULE_VER_MAJOR` to 5 (#88). Control modes are
+per motor, so one motor can run closed loop while the other stays open loop,
+as on a board with one encoder.
+
+- **SET_MODE** (0x03) is 2 bytes, `[mode1:u8][mode2:u8]`. It sets both
+  motors in one frame, so `[0][0]` puts the board in open loop in one
+  transaction.
+  - A motor runs a closed mode only when the firmware has the loop
+    (`DCMT_CAP_CLOSED_LOOP_*`) and the motor has an encoder
+    (`DCMT_CAP_ENCODER_Mn`).
+  - If either motor can't run its mode, the frame is refused and neither
+    motor changes: `BREAD_REFUSE_NOT_BUILT`, or
+    `BREAD_REFUSE_UNDEFINED_VALUE` for a value that is no `DCMT_MODE_*`.
+  - The 1-byte form is refused `BREAD_REFUSE_MALFORMED`.
+- **GET_STATE** (0x80) is 20 bytes:
+  `[mode1:u8][mode2:u8][flags:u8][m1_pwm:i16][m2_pwm:i16][pos1:i32][pos2:i32][spd1:i16][spd2:i16][estop_count:u8]`.
+  `spdN` is valid when `modeN` is `DCMT_MODE_CLOSED_SPEED`, and is
+  `BREAD_INVALID_I16` otherwise.
+- **SET_OPEN_LOOP** keeps its layout. A motor in a closed mode must be sent
+  0. A nonzero PWM for it refuses the frame `BREAD_REFUSE_WRONG_MODE`, and
+  neither motor's PWM is applied.
+- **Unchanged:**
+  - `SET_SETPOINT`, `GET_SETPOINTS`, `SET_PID` and `SET_SPEED_FF`. Both
+    motors' setpoints and gains are stored whatever their modes.
+  - Holds and faults stay board-wide: an e-stop, a watchdog trip or a
+    latched fault brakes both motors and shows in `flags`.
+
+**What a controller has to change.**
+
+- Send two modes to `dcmt_send_set_mode()`.
+- Read `mode1` and `mode2` in place of `mode`.
+- Offer a motor a closed mode only when its encoder bit is set.
+
+The module major guards the change: a controller built against 0.14.0
+refuses major 5 firmware, and one built against 0.15.0 refuses major 4. Move
+the controller and every DCMT board together. RLHT is unaffected.
+
 ## DCMT Module Major 4
 
 Contracts 0.14.0 set `DCMT_MODULE_VER_MAJOR` to 4 (#73). Encoder positions

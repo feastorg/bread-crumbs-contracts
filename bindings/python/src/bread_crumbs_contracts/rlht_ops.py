@@ -163,7 +163,9 @@ RLHT_CAP_PID_X1000 = 1 << 12
 #: ``RLHT_FLAG_FAULT``, CLEAR_FAULTS clears them; while any is latched both
 #: heaters are off and heating commands are refused with ``BREAD_REFUSE_FAULT``.
 RLHT_CAP_FAULTS = 1 << 13
-#: SET_SETPOINTS is refused in open loop (``BREAD_REFUSE_WRONG_MODE``) and
+#: SET_SETPOINTS is refused in open loop when either setpoint is above 0
+#: (``BREAD_REFUSE_WRONG_MODE``; two at or below 0 are off, and firmware since
+#: Slice_RLHT#97 accepts them there) and
 #: above the firmware's ceiling (``BREAD_REFUSE_UNDEFINED_VALUE``). Without it,
 #: any value is stored in either mode.
 RLHT_CAP_SETPOINT_LIMITS = 1 << 14

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-01
+
 ### Added
 
 - RLHT `SET_PID_PCT` (`RLHT_OP_SET_PID_PCT`, 0x07) behind

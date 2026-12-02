@@ -35,6 +35,7 @@ extern "C"
     X(RLHT_OP_SET_PERIODS, 0x04)   /* rlht_set_periods, 4 bytes */     \
     X(RLHT_OP_SET_TC_SELECT, 0x05) /* rlht_set_tc_select, 2 bytes */   \
     X(RLHT_OP_SET_OPEN_DUTY, 0x06) /* rlht_set_open_duty, 2 bytes */   \
+    X(RLHT_OP_SET_PID_PCT, 0x07)   /* rlht_set_pid_pct, 12 bytes */    \
     X(RLHT_OP_GET_STATE, 0x80)     /* reply rlht_state, 19 or 20 bytes */
 CRUMBS_DEFINE_FAMILY(RLHT, 0x01, RLHT_OPS)
 BREAD_CHECK_FAMILY_OPS(RLHT, RLHT_OPS)
@@ -94,6 +95,34 @@ CRUMBS_STATIC_ASSERT(RLHT_SET_PID_PAYLOAD_LEN == rlht_set_pid_wire_size,
                      "RLHT_SET_PID_PAYLOAD_LEN must equal the rlht_set_pid field list");
 CRUMBS_STATIC_ASSERT(RLHT_SET_PID_X1000_PAYLOAD_LEN == rlht_set_pid_x1000_wire_size,
                      "RLHT_SET_PID_X1000_PAYLOAD_LEN must equal the rlht_set_pid_x1000 field list");
+
+/*
+ * SET_PID's gains are in milliseconds of relay on-time: kp in ms per C of
+ * error, ki in ms per (C s), kd in ms s per C. The PID's output is the
+ * on-time, 0 to the relay period.
+ *
+ * SET_PID_PCT (12 bytes), on firmware that advertises RLHT_CAP_PID_PERCENT:
+ * [kp1][ki1][kd1][kp2][ki2][kd2], each u16, gain x100 (0 to 655.35), in
+ * percent of the heater's relay period: kp in % per C, ki in % per (C s),
+ * kd in % s per C. Firmware keeps them in percent and converts them to ms
+ * at the period it is running, again whenever SET_PERIODS changes it, so a
+ * gain means the same share of the period at any period. Whichever of
+ * SET_PID and SET_PID_PCT came last sets a heater's gains. Firmware refuses
+ * any other length with BREAD_REFUSE_MALFORMED; like SET_PID, it is not
+ * refused during a hold. GET_STATE does not report gains.
+ */
+#define RLHT_SET_PID_PCT_FIELDS(X) \
+    X(u16, kp1_x100)               \
+    X(u16, ki1_x100)               \
+    X(u16, kd1_x100)               \
+    X(u16, kp2_x100)               \
+    X(u16, ki2_x100)               \
+    X(u16, kd2_x100)
+CRUMBS_DEFINE_PAYLOAD(rlht_set_pid_pct, 12, RLHT_SET_PID_PCT_FIELDS)
+
+#define RLHT_SET_PID_PCT_PAYLOAD_LEN 12
+CRUMBS_STATIC_ASSERT(RLHT_SET_PID_PCT_PAYLOAD_LEN == rlht_set_pid_pct_wire_size,
+                     "RLHT_SET_PID_PCT_PAYLOAD_LEN must equal the rlht_set_pid_pct field list");
 
 /* SET_PERIODS: [p1_ms:u16][p2_ms:u16] */
 #define RLHT_SET_PERIODS_FIELDS(X) X(u16, p1_ms) X(u16, p2_ms)
@@ -208,6 +237,8 @@ CRUMBS_DEFINE_PAYLOAD(rlht_state, 19, RLHT_STATE_FIELDS)
    (see SET_SETPOINTS above). Advertised only together with
    RLHT_CAP_REFUSES. */
 #define RLHT_CAP_SETPOINT_LIMITS ((uint32_t)1u << 14)
+/* SET_PID_PCT takes gains in percent of the relay period (see above). */
+#define RLHT_CAP_PID_PERCENT ((uint32_t)1u << 15)
 
 /* GET_FAULTS bits, per heater: over-temperature, no rise at near-full
    output, and an open thermocouple. */
@@ -344,6 +375,42 @@ static inline int rlht_send_set_pid_x1000(const crumbs_device_t *dev,
     if (rlht_set_pid_x1000_pack(&msg, &v) != 0)
         return -1;
     return crumbs_controller_send(dev->ctx, dev->addr, &msg, dev->write_fn, dev->io);
+}
+
+/* SET_PID_PCT; each gain is the gain in percent of the period, x100. Send
+   only when RLHT_CAP_PID_PERCENT is advertised. */
+static inline int rlht_send_set_pid_pct(const crumbs_device_t *dev,
+                                        uint16_t kp1_x100, uint16_t ki1_x100, uint16_t kd1_x100,
+                                        uint16_t kp2_x100, uint16_t ki2_x100, uint16_t kd2_x100)
+{
+    crumbs_message_t msg;
+    rlht_set_pid_pct_t v;
+    if (rlht_validate_write_device(dev) != 0)
+        return -1;
+    v.kp1_x100 = kp1_x100;
+    v.ki1_x100 = ki1_x100;
+    v.kd1_x100 = kd1_x100;
+    v.kp2_x100 = kp2_x100;
+    v.ki2_x100 = ki2_x100;
+    v.kd2_x100 = kd2_x100;
+    crumbs_msg_init(&msg, RLHT_TYPE_ID, RLHT_OP_SET_PID_PCT);
+    if (rlht_set_pid_pct_pack(&msg, &v) != 0)
+        return -1;
+    return crumbs_controller_send(dev->ctx, dev->addr, &msg, dev->write_fn, dev->io);
+}
+
+/*
+ * Parse a SET_PID_PCT payload, for the Slice. The payload must be exactly
+ * RLHT_SET_PID_PCT_PAYLOAD_LEN bytes; anything else returns -1 and leaves
+ * out untouched, and firmware refuses it with BREAD_REFUSE_MALFORMED.
+ */
+static inline int rlht_parse_set_pid_pct_payload(const uint8_t *data, uint8_t data_len, rlht_set_pid_pct_t *out)
+{
+    if (!data || !out)
+        return -1;
+    if (data_len != RLHT_SET_PID_PCT_PAYLOAD_LEN)
+        return -1;
+    return rlht_set_pid_pct_unpack(data, data_len, out);
 }
 
 static inline int rlht_send_set_periods(const crumbs_device_t *dev, uint16_t p1_ms, uint16_t p2_ms)

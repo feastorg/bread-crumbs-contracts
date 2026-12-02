@@ -259,6 +259,27 @@ int bread_contracts_smoke(void)
         ok += (rlht_parse_state_payload(NULL, sizeof(rlht_payload), &rlht_state) == -1) ? 0 : 1;
     }
 
+    /* RLHT SET_PID_PCT: an opcode of its own, a cap bit outside every other
+       RLHT flag, and an exact-length parser. */
+    {
+        uint8_t pct[RLHT_SET_PID_PCT_PAYLOAD_LEN] = {0};
+        rlht_set_pid_pct_t g;
+        const uint32_t others =
+            RLHT_CAP_MODE_CONTROL | RLHT_CAP_SETPOINT_CONTROL | RLHT_CAP_PID_TUNING | RLHT_CAP_PERIOD_CONTROL |
+            RLHT_CAP_TC_SELECT | RLHT_CAP_OPEN_DUTY_CONTROL | RLHT_CAP_CMD_WATCHDOG | RLHT_CAP_CLEAR_WATCHDOG_TRIP |
+            RLHT_CAP_ESTOP_COUNT | RLHT_CAP_REFUSES | RLHT_CAP_ESTOP_HOLD | RLHT_CAP_WATCHDOG_LEASE |
+            RLHT_CAP_PID_X1000 | RLHT_CAP_FAULTS | RLHT_CAP_SETPOINT_LIMITS | RLHT_CAP_BASELINE_FLAGS;
+        ok += (RLHT_OP_SET_PID_PCT == 0x07 && RLHT_OP_SET_PID_PCT != RLHT_OP_SET_PID) ? 0 : 1;
+        ok += (RLHT_CAP_PID_PERCENT == ((uint32_t)1u << 15) && (RLHT_CAP_PID_PERCENT & others) == 0u) ? 0 : 1;
+        pct[0] = 0xF6; /* kp1 2550 LE: 25.50 % per C */
+        pct[1] = 0x09;
+        pct[10] = 0x05; /* kd2 5 */
+        ok += (rlht_parse_set_pid_pct_payload(pct, RLHT_SET_PID_PCT_PAYLOAD_LEN, &g) == 0) ? 0 : 1;
+        ok += (g.kp1_x100 == 2550 && g.ki1_x100 == 0 && g.kd2_x100 == 5) ? 0 : 1;
+        ok += (rlht_parse_set_pid_pct_payload(pct, RLHT_SET_PID_PCT_PAYLOAD_LEN - 1, &g) == -1) ? 0 : 1;
+        ok += (rlht_parse_set_pid_pct_payload(pct, RLHT_SET_PID_PCT_PAYLOAD_LEN + 1, &g) == -1) ? 0 : 1;
+        ok += (rlht_parse_set_pid_pct_payload(NULL, RLHT_SET_PID_PCT_PAYLOAD_LEN, &g) == -1) ? 0 : 1;
+    }
     return ok;
 }
 

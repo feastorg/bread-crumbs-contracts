@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+
+- RLHT `SET_PID_PCT` (`RLHT_OP_SET_PID_PCT`, 0x07) behind
+  `RLHT_CAP_PID_PERCENT` (bit 15). It takes six u16 gains x100 (0 to 655.35)
+  in percent of the relay period: kp in % per °C, ki in % per (°C·s), kd in
+  % s per °C. Firmware converts them to ms at the running period, and again
+  when the period changes. `SET_PID` keeps its ms gains, whose x1000 maximum
+  of 65.535 ms per °C is 0.66 % of a 10 s period per °C. The last of the two
+  sets the gains.
+  - C: `rlht_set_pid_pct_t`, `RLHT_SET_PID_PCT_PAYLOAD_LEN`,
+    `rlht_send_set_pid_pct()` and `rlht_parse_set_pid_pct_payload()` (exact
+    length).
+  - Python: `rlht_send_set_pid_pct()` and the constants.
+  - The ms units of `SET_PID` are now written down, in `rlht_ops.h` and
+    `controller-compatibility.md`.
+
 ### Changed
 
 - RLHT `SET_SETPOINTS` text: on firmware with `RLHT_CAP_SETPOINT_LIMITS`,

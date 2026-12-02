@@ -211,6 +211,13 @@ Flags:
   neither. Advertised only together with `RLHT_CAP_REFUSES`. On firmware
   without the flag any value is stored in either mode, and one sent in open
   loop heats at the next switch to closed loop
+- bit 15: `RLHT_CAP_PID_PERCENT` — `RLHT_OP_SET_PID_PCT` (0x07) takes six
+  u16 gains x100 (0 to 655.35) in percent of the heater's relay period: kp in
+  % per °C, ki in % per (°C·s), kd in % s per °C. The firmware converts them
+  to ms at the period it is running, and again when `SET_PERIODS` changes it.
+  The last of `SET_PID` and `SET_PID_PCT` sets the gains. Any other length is
+  refused `BREAD_REFUSE_MALFORMED`. Controllers must not send `SET_PID_PCT`
+  unless this flag is advertised
 
 Baseline flag set:
 

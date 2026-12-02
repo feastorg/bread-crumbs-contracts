@@ -21,6 +21,8 @@ PID_OK = {
 DCMT_PID_GAINS = ("kp1_x1000", "ki1_x1000", "kd1_x1000", "kp2_x1000", "ki2_x1000", "kd2_x1000")
 DCMT_PID_OK = {"loop": 1, **dict.fromkeys(DCMT_PID_GAINS, 0)}
 RLHT_PID_X1000_OK: dict[str, int] = dict.fromkeys(DCMT_PID_GAINS, 0)
+RLHT_PID_PCT_GAINS = ("kp1_x100", "ki1_x100", "kd1_x100", "kp2_x100", "ki2_x100", "kd2_x100")
+RLHT_PID_PCT_OK: dict[str, int] = dict.fromkeys(RLHT_PID_PCT_GAINS, 0)
 LEASE_OK = {"timeout_ms": 0, "flags": 0}
 SETPOINT_OK = {"loop": 1, "target1": 0, "target2": 0}
 SPEED_FF_U8 = ("static1", "trim1", "static2", "trim2")
@@ -41,6 +43,7 @@ RANGE_CASES: list[tuple[Callable[..., bytes], dict[str, int], str, tuple[int, in
     (bcc.rlht_send_set_open_duty, {"duty1_pct": 0, "duty2_pct": 0}, "duty2_pct", U8),
     (bcc.rlht_send_set_watchdog, {"timeout_ms": 0}, "timeout_ms", U16),
     *[(bcc.rlht_send_set_pid_x1000, RLHT_PID_X1000_OK, field, U16) for field in DCMT_PID_GAINS],
+    *[(bcc.rlht_send_set_pid_pct, RLHT_PID_PCT_OK, field, U16) for field in RLHT_PID_PCT_GAINS],
     (bcc.rlht_send_set_watchdog_lease, LEASE_OK, "timeout_ms", U16),
     (bcc.rlht_send_set_watchdog_lease, LEASE_OK, "flags", U8),
     (bcc.dcmt_send_set_open_loop, {"m1_pwm": 0, "m2_pwm": 0}, "m1_pwm", I16),

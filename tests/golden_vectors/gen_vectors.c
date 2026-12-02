@@ -185,6 +185,7 @@ static void emit_constants(void)
     CONST(RLHT_OP_SET_PERIODS);
     CONST(RLHT_OP_SET_TC_SELECT);
     CONST(RLHT_OP_SET_OPEN_DUTY);
+    CONST(RLHT_OP_SET_PID_PCT);
     CONST(RLHT_OP_GET_STATE);
     CONST(RLHT_FLAG_ESTOP);
     CONST(RLHT_FLAG_RELAY1_ON);
@@ -192,6 +193,7 @@ static void emit_constants(void)
     CONST(RLHT_FLAG_FAULT);
     CONST(RLHT_SET_PID_PAYLOAD_LEN);
     CONST(RLHT_SET_PID_X1000_PAYLOAD_LEN);
+    CONST(RLHT_SET_PID_PCT_PAYLOAD_LEN);
     CONST(RLHT_FAULT_H1_OVERTEMP);
     CONST(RLHT_FAULT_H1_NO_RISE);
     CONST(RLHT_FAULT_H1_SENSOR);
@@ -216,6 +218,7 @@ static void emit_constants(void)
     CONST(RLHT_CAP_PID_X1000);
     CONST(RLHT_CAP_FAULTS);
     CONST(RLHT_CAP_SETPOINT_LIMITS);
+    CONST(RLHT_CAP_PID_PERCENT);
     CONST(RLHT_STATE_OFF_ESTOP_COUNT);
     CONST(RLHT_CAP_BASELINE_FLAGS);
 
@@ -415,6 +418,17 @@ static void vec_rlht_send_set_pid_x1000(uint16_t kp1, uint16_t ki1, uint16_t kd1
                 rlht_send_set_pid_x1000(&g_dev, kp1, ki1, kd1, kp2, ki2, kd2));
 }
 
+static void vec_rlht_send_set_pid_pct(uint16_t kp1, uint16_t ki1, uint16_t kd1,
+                                      uint16_t kp2, uint16_t ki2, uint16_t kd2)
+{
+    char a[224];
+    ARGS(a, "\"kp1_x100\": %u, \"ki1_x100\": %u, \"kd1_x100\": %u, "
+            "\"kp2_x100\": %u, \"ki2_x100\": %u, \"kd2_x100\": %u",
+         kp1, ki1, kd1, kp2, ki2, kd2);
+    emit_encode("rlht_send_set_pid_pct", a, "RLHT_TYPE_ID", "RLHT_OP_SET_PID_PCT",
+                rlht_send_set_pid_pct(&g_dev, kp1, ki1, kd1, kp2, ki2, kd2));
+}
+
 static void vec_rlht_send_set_watchdog_lease(uint16_t timeout_ms, uint8_t flags)
 {
     char a[64];
@@ -564,6 +578,10 @@ static void emit_encode_vectors(void)
     vec_rlht_send_set_pid_x1000(0x0102, 0x0304, 0x0506, 0x0708, 0x090A, 0x0B0C);
     vec_rlht_send_set_pid_x1000(0, 0, 0, 0, 0, 0);
     vec_rlht_send_set_pid_x1000(UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX);
+    vec_rlht_send_set_pid_pct(2550, 100, 0, 10000, 5, 0);
+    vec_rlht_send_set_pid_pct(0x0102, 0x0304, 0x0506, 0x0708, 0x090A, 0x0B0C);
+    vec_rlht_send_set_pid_pct(0, 0, 0, 0, 0, 0);
+    vec_rlht_send_set_pid_pct(UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX);
 
     vec_rlht_send_set_watchdog_lease(5000, BREAD_WATCHDOG_FLAG_COMMANDS_ONLY);
     vec_rlht_send_set_watchdog_lease(0, 0);

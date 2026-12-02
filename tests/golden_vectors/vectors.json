@@ -51,6 +51,7 @@
     "RLHT_OP_SET_PERIODS": 4,
     "RLHT_OP_SET_TC_SELECT": 5,
     "RLHT_OP_SET_OPEN_DUTY": 6,
+    "RLHT_OP_SET_PID_PCT": 7,
     "RLHT_OP_GET_STATE": 128,
     "RLHT_FLAG_ESTOP": 1,
     "RLHT_FLAG_RELAY1_ON": 2,
@@ -58,6 +59,7 @@
     "RLHT_FLAG_FAULT": 8,
     "RLHT_SET_PID_PAYLOAD_LEN": 6,
     "RLHT_SET_PID_X1000_PAYLOAD_LEN": 12,
+    "RLHT_SET_PID_PCT_PAYLOAD_LEN": 12,
     "RLHT_FAULT_H1_OVERTEMP": 1,
     "RLHT_FAULT_H1_NO_RISE": 2,
     "RLHT_FAULT_H1_SENSOR": 4,
@@ -82,6 +84,7 @@
     "RLHT_CAP_PID_X1000": 4096,
     "RLHT_CAP_FAULTS": 8192,
     "RLHT_CAP_SETPOINT_LIMITS": 16384,
+    "RLHT_CAP_PID_PERCENT": 32768,
     "RLHT_STATE_OFF_ESTOP_COUNT": 19,
     "RLHT_CAP_BASELINE_FLAGS": 63,
     "DCMT_TYPE_ID": 2,
@@ -420,6 +423,42 @@
       "type_id": 1,
       "opcode_name": "RLHT_OP_SET_PID",
       "opcode": 3,
+      "payload": "ffffffffffffffffffffffff"
+    },
+    {
+      "name": "rlht_send_set_pid_pct",
+      "args": {"kp1_x100": 2550, "ki1_x100": 100, "kd1_x100": 0, "kp2_x100": 10000, "ki2_x100": 5, "kd2_x100": 0},
+      "type_id_name": "RLHT_TYPE_ID",
+      "type_id": 1,
+      "opcode_name": "RLHT_OP_SET_PID_PCT",
+      "opcode": 7,
+      "payload": "f60964000000102705000000"
+    },
+    {
+      "name": "rlht_send_set_pid_pct",
+      "args": {"kp1_x100": 258, "ki1_x100": 772, "kd1_x100": 1286, "kp2_x100": 1800, "ki2_x100": 2314, "kd2_x100": 2828},
+      "type_id_name": "RLHT_TYPE_ID",
+      "type_id": 1,
+      "opcode_name": "RLHT_OP_SET_PID_PCT",
+      "opcode": 7,
+      "payload": "02010403060508070a090c0b"
+    },
+    {
+      "name": "rlht_send_set_pid_pct",
+      "args": {"kp1_x100": 0, "ki1_x100": 0, "kd1_x100": 0, "kp2_x100": 0, "ki2_x100": 0, "kd2_x100": 0},
+      "type_id_name": "RLHT_TYPE_ID",
+      "type_id": 1,
+      "opcode_name": "RLHT_OP_SET_PID_PCT",
+      "opcode": 7,
+      "payload": "000000000000000000000000"
+    },
+    {
+      "name": "rlht_send_set_pid_pct",
+      "args": {"kp1_x100": 65535, "ki1_x100": 65535, "kd1_x100": 65535, "kp2_x100": 65535, "ki2_x100": 65535, "kd2_x100": 65535},
+      "type_id_name": "RLHT_TYPE_ID",
+      "type_id": 1,
+      "opcode_name": "RLHT_OP_SET_PID_PCT",
+      "opcode": 7,
       "payload": "ffffffffffffffffffffffff"
     },
     {

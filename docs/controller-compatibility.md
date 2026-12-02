@@ -274,6 +274,21 @@ On firmware that advertises `RLHT_CAP_PID_X1000`, send gains with the 12-byte
 form (0 to 25.5 in steps of 0.1) exists, and a 12-byte payload would be read
 as u8 gains on firmware that does not check the length.
 
+## RLHT Gain Units
+
+`SET_PID`'s gains, in either form, are in milliseconds of relay on-time: kp
+in ms per °C of error, ki in ms per (°C·s), kd in ms s per °C. The PID's
+output is the on-time, 0 to the relay period, so the same gain is a smaller
+share of a longer period. On a 10 s period the x1000 form's largest kp,
+65.535, is 0.66 % of the period per °C.
+
+On firmware that advertises `RLHT_CAP_PID_PERCENT`, send gains with
+`SET_PID_PCT` (0x07) in percent of the relay period instead: six u16 gains
+x100, 0 to 655.35, so kp 25.5 is 25.5 % of the period per °C. The firmware
+converts them to ms at the running period, and again when the period
+changes. Whichever of `SET_PID` and `SET_PID_PCT` came last sets the gains.
+Without the flag, only the ms forms exist.
+
 ## RLHT Setpoint Limits
 
 On firmware that advertises `RLHT_CAP_SETPOINT_LIMITS`, `SET_SETPOINTS` is

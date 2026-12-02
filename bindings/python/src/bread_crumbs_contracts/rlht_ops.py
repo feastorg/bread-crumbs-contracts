@@ -29,6 +29,7 @@ __all__ = [
     "RLHT_CAP_MODE_CONTROL",
     "RLHT_CAP_OPEN_DUTY_CONTROL",
     "RLHT_CAP_PERIOD_CONTROL",
+    "RLHT_CAP_PID_PERCENT",
     "RLHT_CAP_PID_TUNING",
     "RLHT_CAP_PID_X1000",
     "RLHT_CAP_REFUSES",
@@ -57,11 +58,13 @@ __all__ = [
     "RLHT_OP_SET_OPEN_DUTY",
     "RLHT_OP_SET_PERIODS",
     "RLHT_OP_SET_PID",
+    "RLHT_OP_SET_PID_PCT",
     "RLHT_OP_SET_SETPOINTS",
     "RLHT_OP_SET_TC_SELECT",
     "RLHT_PERIOD_MAX_MS",
     "RLHT_PERIOD_MIN_MS",
     "RLHT_SET_PID_PAYLOAD_LEN",
+    "RLHT_SET_PID_PCT_PAYLOAD_LEN",
     "RLHT_SET_PID_X1000_PAYLOAD_LEN",
     "RLHT_STATE_FIXED_LEN",
     "RLHT_STATE_OFF_ESTOP_COUNT",
@@ -78,6 +81,7 @@ __all__ = [
     "rlht_send_set_mode",
     "rlht_send_set_open_duty",
     "rlht_send_set_periods",
+    "rlht_send_set_pid_pct",
     "rlht_send_set_pid_x10",
     "rlht_send_set_pid_x1000",
     "rlht_send_set_setpoints",
@@ -109,6 +113,7 @@ RLHT_OP_SET_PID = 0x03
 RLHT_OP_SET_PERIODS = 0x04
 RLHT_OP_SET_TC_SELECT = 0x05
 RLHT_OP_SET_OPEN_DUTY = 0x06
+RLHT_OP_SET_PID_PCT = 0x07
 
 RLHT_OP_GET_STATE = 0x80
 
@@ -117,6 +122,13 @@ RLHT_OP_GET_STATE = 0x80
 #: refuses any other length; send the 12-byte form only when it is advertised.
 RLHT_SET_PID_PAYLOAD_LEN = 6
 RLHT_SET_PID_X1000_PAYLOAD_LEN = 12
+#: SET_PID's gains are in ms of relay on-time (kp ms/C, ki ms/(C s), kd
+#: ms s/C). SET_PID_PCT, on firmware advertising ``RLHT_CAP_PID_PERCENT``,
+#: takes six ``u16`` gains x100 (0 to 655.35) in percent of the relay period
+#: (kp %/C, ki %/(C s), kd % s/C); firmware converts them at the running
+#: period, again on a period change. The last of SET_PID and SET_PID_PCT sets
+#: the gains. Any other length is refused ``BREAD_REFUSE_MALFORMED``.
+RLHT_SET_PID_PCT_PAYLOAD_LEN = 12
 
 RLHT_FLAG_ESTOP = 0x01
 RLHT_FLAG_RELAY1_ON = 0x02
@@ -169,6 +181,8 @@ RLHT_CAP_FAULTS = 1 << 13
 #: above the firmware's ceiling (``BREAD_REFUSE_UNDEFINED_VALUE``). Without it,
 #: any value is stored in either mode.
 RLHT_CAP_SETPOINT_LIMITS = 1 << 14
+#: SET_PID_PCT takes gains in percent of the relay period.
+RLHT_CAP_PID_PERCENT = 1 << 15
 
 #: GET_FAULTS bits, per heater.
 RLHT_FAULT_H1_OVERTEMP = 0x01
@@ -209,6 +223,7 @@ _PID = struct.Struct("<BBBBBB")
 assert _PID.size == RLHT_SET_PID_PAYLOAD_LEN
 _PID_X1000 = struct.Struct("<HHHHHH")
 assert _PID_X1000.size == RLHT_SET_PID_X1000_PAYLOAD_LEN
+assert _PID_X1000.size == RLHT_SET_PID_PCT_PAYLOAD_LEN
 _U16_U8 = struct.Struct("<HB")
 
 
@@ -280,6 +295,29 @@ def rlht_send_set_pid_x1000(
         u16("kp2_x1000", kp2_x1000),
         u16("ki2_x1000", ki2_x1000),
         u16("kd2_x1000", kd2_x1000),
+    )
+
+
+def rlht_send_set_pid_pct(
+    kp1_x100: int,
+    ki1_x100: int,
+    kd1_x100: int,
+    kp2_x100: int,
+    ki2_x100: int,
+    kd2_x100: int,
+) -> bytes:
+    """``RLHT_OP_SET_PID_PCT`` payload: six ``u16`` gains in percent of the
+    relay period, each a hundred times the gain.
+
+    Send only when ``RLHT_CAP_PID_PERCENT`` is advertised.
+    """
+    return _PID_X1000.pack(
+        u16("kp1_x100", kp1_x100),
+        u16("ki1_x100", ki1_x100),
+        u16("kd1_x100", kd1_x100),
+        u16("kp2_x100", kp2_x100),
+        u16("ki2_x100", ki2_x100),
+        u16("kd2_x100", kd2_x100),
     )
 
 

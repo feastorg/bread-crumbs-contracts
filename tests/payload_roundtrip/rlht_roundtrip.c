@@ -107,6 +107,39 @@ static void test_clear_watchdog_trip(void)
     CHECK(rlht_send_clear_watchdog_trip(NULL) == -1, "NULL device is refused");
 }
 
+/* A reply of another type or opcode is reported as CRUMBS_RX_REPLY_MISMATCH,
+ * through crumbs_controller_read_expect(), not parsed. */
+static void test_get_reply_mismatch(void)
+{
+    rlht_state_t tx;
+    rlht_state_result_t rx;
+    rlht_version_result_t ver;
+    crumbs_message_t reply;
+
+    fake_bus_bind();
+    memset(&tx, 0, sizeof tx);
+    crumbs_msg_init(&reply, RLHT_TYPE_ID, RLHT_OP_GET_STATE);
+    CHECK(rlht_state_pack(&reply, &tx) == 0, "pack state");
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_state(&g_dev, &rx) == 0, "the matching reply is read");
+
+    reply.opcode = BREAD_OP_GET_CAPS;
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_state(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "another opcode is a mismatch");
+
+    reply.opcode = RLHT_OP_GET_STATE;
+    reply.type_id = 0x42;
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_state(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "another type is a mismatch");
+
+    CHECK(crumbs_build_version_reply(&reply, RLHT_TYPE_ID, 1, 2, 3) == 0, "build version reply");
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_version(&g_dev, &ver) == 0, "the matching version reply is read");
+    reply.type_id = 0x42;
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_version(&g_dev, &ver) == CRUMBS_RX_REPLY_MISMATCH, "another type's version reply is a mismatch");
+}
+
 static void test_get_state(void)
 {
     /* Every field distinct, so a swapped or shifted field cannot pass. */
@@ -243,6 +276,7 @@ int main(void)
     test_get_state();
     test_get_state_estop_count();
     test_state_length_rule();
+    test_get_reply_mismatch();
     if (g_failures)
     {
         printf("rlht_roundtrip: %d failure(s)\n", g_failures);

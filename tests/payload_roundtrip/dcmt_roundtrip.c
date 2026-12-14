@@ -270,6 +270,39 @@ static void test_clear_watchdog_trip(void)
     CHECK(dcmt_send_clear_watchdog_trip(NULL) == -1, "NULL device is refused");
 }
 
+/* A reply of another type or opcode is reported as CRUMBS_RX_REPLY_MISMATCH,
+ * through crumbs_controller_read_expect(), not parsed. */
+static void test_get_reply_mismatch(void)
+{
+    dcmt_state_t tx;
+    dcmt_state_result_t rx;
+    dcmt_version_result_t ver;
+    crumbs_message_t reply;
+
+    fake_bus_bind();
+    memset(&tx, 0, sizeof tx);
+    crumbs_msg_init(&reply, DCMT_TYPE_ID, DCMT_OP_GET_STATE);
+    CHECK(dcmt_state_pack(&reply, &tx) == 0, "pack state");
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_state(&g_dev, &rx) == 0, "the matching reply is read");
+
+    reply.opcode = BREAD_OP_GET_CAPS;
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_state(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "another opcode is a mismatch");
+
+    reply.opcode = DCMT_OP_GET_STATE;
+    reply.type_id = 0x42;
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_state(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "another type is a mismatch");
+
+    CHECK(crumbs_build_version_reply(&reply, DCMT_TYPE_ID, 1, 2, 3) == 0, "build version reply");
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_version(&g_dev, &ver) == 0, "the matching version reply is read");
+    reply.type_id = 0x42;
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_version(&g_dev, &ver) == CRUMBS_RX_REPLY_MISMATCH, "another type's version reply is a mismatch");
+}
+
 static void test_get_state(void)
 {
     static const uint8_t wire[20] = {
@@ -398,7 +431,7 @@ static void test_get_setpoints(void)
     crumbs_msg_init(&reply, DCMT_TYPE_ID, DCMT_OP_GET_STATE);
     CHECK(dcmt_setpoints_pack(&reply, &tx) == 0, "pack setpoints under GET_STATE");
     fake_bus_serve(&reply);
-    CHECK(dcmt_get_setpoints(&g_dev, &rx) == -1, "a reply with the wrong opcode is refused");
+    CHECK(dcmt_get_setpoints(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "a reply with the wrong opcode is refused");
 }
 
 /* DCMT_SETPOINTS_OFF_* name the same bytes the field list packs. */
@@ -493,7 +526,7 @@ static void test_get_inputs(void)
     crumbs_msg_init(&reply, DCMT_TYPE_ID, DCMT_OP_GET_STATE);
     CHECK(dcmt_inputs_pack(&reply, &tx) == 0, "pack inputs under GET_STATE");
     fake_bus_serve(&reply);
-    CHECK(dcmt_get_inputs(&g_dev, &rx) == -1, "a reply with the wrong opcode is refused");
+    CHECK(dcmt_get_inputs(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "a reply with the wrong opcode is refused");
 }
 
 /* DCMT_INPUTS_OFF_* name the same bytes the field list packs. */
@@ -556,6 +589,7 @@ int main(void)
     test_get_inputs();
     test_inputs_offsets();
     test_inputs_length_rule();
+    test_get_reply_mismatch();
     if (g_failures)
     {
         printf("dcmt_roundtrip: %d failure(s)\n", g_failures);

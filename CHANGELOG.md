@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-14
+
 ### Changed
 
 - **The C getters report a reply of another type or opcode as

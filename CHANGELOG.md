@@ -13,7 +13,8 @@
   and a hand-written type and opcode comparison. A caller that tests for
   non-zero is unaffected; one that compares with `-1` must also accept
   `-7`. The other return codes are unchanged. `tests/payload_roundtrip/`
-  serves each family a reply of another opcode and of another type.
+  serves every getter its own identity, its own opcode under another type,
+  and another opcode under its own type.
 - Accepts CRUMBS 0.18: `library.json` declares `>=0.16.0,<0.19.0`, so a
   project that pins CRUMBS `^0.18.0`, for the reserved `0x00` (protocol
   1.2), can take these contracts as well. 0.16 still resolves:

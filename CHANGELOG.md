@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **The C getters report a reply of another type or opcode as
+  `CRUMBS_RX_REPLY_MISMATCH` (`-7`), not `-1`.** All twelve
+  (`rlht_get_state`, `_version`, `_caps`, `_watchdog`, `_faults`;
+  `dcmt_get_state`, `_setpoints`, `_inputs`, `_version`, `_caps`,
+  `_watchdog`, `_faults`) now read through CRUMBS'
+  `crumbs_controller_read_expect()` instead of `crumbs_controller_read()`
+  and a hand-written type and opcode comparison. A caller that tests for
+  non-zero is unaffected; one that compares with `-1` must also accept
+  `-7`. The other return codes are unchanged. `tests/payload_roundtrip/`
+  serves every getter its own identity, its own opcode under another type,
+  and another opcode under its own type.
+- Accepts CRUMBS 0.18: `library.json` declares `>=0.16.0,<0.19.0`, so a
+  project that pins CRUMBS `^0.18.0`, for the reserved `0x00` (protocol
+  1.2), can take these contracts as well. 0.16 still resolves:
+  `crumbs_controller_read_expect()` exists since CRUMBS 0.13.0, and the
+  headers use nothing newer. `find_package(crumbs 0.16)` already accepts
+  0.18. CI and the release build against the CRUMBS 0.18.0 release, and
+  the README Quick Start pins CRUMBS `^0.18.0`.
+- The family-header comments in `rlht_ops.h` and `dcmt_ops.h` list every
+  opcode CRUMBS refuses: `0xFD` and `0xFE`, and `0x00` from 0.18.0.
+
 ## [0.16.0] - 2026-12-01
 
 ### Added

@@ -270,6 +270,96 @@ static void test_clear_watchdog_trip(void)
     CHECK(dcmt_send_clear_watchdog_trip(NULL) == -1, "NULL device is refused");
 }
 
+/* Serve a frame of this type and opcode, empty, and require the getter to
+ * report it as a mismatch, or not: the identity check runs before any parse,
+ * so an empty reply of the right identity fails the parse instead. */
+#define CHECK_GET_MISMATCH(call, type, op, what)                               \
+    do                                                                         \
+    {                                                                          \
+        crumbs_message_t m_;                                                   \
+        crumbs_msg_init(&m_, (type), (op));                                    \
+        fake_bus_serve(&m_);                                                   \
+        CHECK((call) == CRUMBS_RX_REPLY_MISMATCH, what);                       \
+    } while (0)
+
+#define CHECK_GET_IDENTITY_MATCHES(call, type, op, what)                       \
+    do                                                                         \
+    {                                                                          \
+        crumbs_message_t m_;                                                   \
+        crumbs_msg_init(&m_, (type), (op));                                    \
+        fake_bus_serve(&m_);                                                   \
+        CHECK((call) != CRUMBS_RX_REPLY_MISMATCH, what);                       \
+    } while (0)
+
+/* Every getter: its own type and opcode is not a mismatch; its own opcode
+ * under another type, and another opcode under its own type, are. */
+static void test_every_getter_checks_reply_identity(void)
+{
+    dcmt_state_result_t r0;
+    dcmt_setpoints_result_t r1;
+    dcmt_inputs_result_t r2;
+    dcmt_version_result_t r3;
+    dcmt_caps_result_t r4;
+    bread_watchdog_result_t r5;
+    bread_faults_result_t r6;
+
+    fake_bus_bind();
+    CHECK_GET_IDENTITY_MATCHES(dcmt_get_state(&g_dev, &r0), DCMT_TYPE_ID, DCMT_OP_GET_STATE, "dcmt_get_state: its own identity");
+    CHECK_GET_MISMATCH(dcmt_get_state(&g_dev, &r0), 0x42, DCMT_OP_GET_STATE, "dcmt_get_state: another type");
+    CHECK_GET_MISMATCH(dcmt_get_state(&g_dev, &r0), DCMT_TYPE_ID, (DCMT_OP_GET_STATE) ^ 0x01, "dcmt_get_state: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(dcmt_get_setpoints(&g_dev, &r1), DCMT_TYPE_ID, DCMT_OP_GET_SETPOINTS, "dcmt_get_setpoints: its own identity");
+    CHECK_GET_MISMATCH(dcmt_get_setpoints(&g_dev, &r1), 0x42, DCMT_OP_GET_SETPOINTS, "dcmt_get_setpoints: another type");
+    CHECK_GET_MISMATCH(dcmt_get_setpoints(&g_dev, &r1), DCMT_TYPE_ID, (DCMT_OP_GET_SETPOINTS) ^ 0x01, "dcmt_get_setpoints: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(dcmt_get_inputs(&g_dev, &r2), DCMT_TYPE_ID, DCMT_OP_GET_INPUTS, "dcmt_get_inputs: its own identity");
+    CHECK_GET_MISMATCH(dcmt_get_inputs(&g_dev, &r2), 0x42, DCMT_OP_GET_INPUTS, "dcmt_get_inputs: another type");
+    CHECK_GET_MISMATCH(dcmt_get_inputs(&g_dev, &r2), DCMT_TYPE_ID, (DCMT_OP_GET_INPUTS) ^ 0x01, "dcmt_get_inputs: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(dcmt_get_version(&g_dev, &r3), DCMT_TYPE_ID, 0x00, "dcmt_get_version: its own identity");
+    CHECK_GET_MISMATCH(dcmt_get_version(&g_dev, &r3), 0x42, 0x00, "dcmt_get_version: another type");
+    CHECK_GET_MISMATCH(dcmt_get_version(&g_dev, &r3), DCMT_TYPE_ID, (0x00) ^ 0x01, "dcmt_get_version: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(dcmt_get_caps(&g_dev, &r4), DCMT_TYPE_ID, BREAD_OP_GET_CAPS, "dcmt_get_caps: its own identity");
+    CHECK_GET_MISMATCH(dcmt_get_caps(&g_dev, &r4), 0x42, BREAD_OP_GET_CAPS, "dcmt_get_caps: another type");
+    CHECK_GET_MISMATCH(dcmt_get_caps(&g_dev, &r4), DCMT_TYPE_ID, (BREAD_OP_GET_CAPS) ^ 0x01, "dcmt_get_caps: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(dcmt_get_watchdog(&g_dev, &r5), DCMT_TYPE_ID, BREAD_OP_GET_WATCHDOG, "dcmt_get_watchdog: its own identity");
+    CHECK_GET_MISMATCH(dcmt_get_watchdog(&g_dev, &r5), 0x42, BREAD_OP_GET_WATCHDOG, "dcmt_get_watchdog: another type");
+    CHECK_GET_MISMATCH(dcmt_get_watchdog(&g_dev, &r5), DCMT_TYPE_ID, (BREAD_OP_GET_WATCHDOG) ^ 0x01, "dcmt_get_watchdog: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(dcmt_get_faults(&g_dev, &r6), DCMT_TYPE_ID, BREAD_OP_GET_FAULTS, "dcmt_get_faults: its own identity");
+    CHECK_GET_MISMATCH(dcmt_get_faults(&g_dev, &r6), 0x42, BREAD_OP_GET_FAULTS, "dcmt_get_faults: another type");
+    CHECK_GET_MISMATCH(dcmt_get_faults(&g_dev, &r6), DCMT_TYPE_ID, (BREAD_OP_GET_FAULTS) ^ 0x01, "dcmt_get_faults: another opcode");
+}
+
+/* A reply of another type or opcode is reported as CRUMBS_RX_REPLY_MISMATCH,
+ * through crumbs_controller_read_expect(), not parsed. */
+static void test_get_reply_mismatch(void)
+{
+    dcmt_state_t tx;
+    dcmt_state_result_t rx;
+    dcmt_version_result_t ver;
+    crumbs_message_t reply;
+
+    fake_bus_bind();
+    memset(&tx, 0, sizeof tx);
+    crumbs_msg_init(&reply, DCMT_TYPE_ID, DCMT_OP_GET_STATE);
+    CHECK(dcmt_state_pack(&reply, &tx) == 0, "pack state");
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_state(&g_dev, &rx) == 0, "the matching reply is read");
+
+    reply.opcode = BREAD_OP_GET_CAPS;
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_state(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "another opcode is a mismatch");
+
+    reply.opcode = DCMT_OP_GET_STATE;
+    reply.type_id = 0x42;
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_state(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "another type is a mismatch");
+
+    CHECK(crumbs_build_version_reply(&reply, DCMT_TYPE_ID, 1, 2, 3) == 0, "build version reply");
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_version(&g_dev, &ver) == 0, "the matching version reply is read");
+    reply.type_id = 0x42;
+    fake_bus_serve(&reply);
+    CHECK(dcmt_get_version(&g_dev, &ver) == CRUMBS_RX_REPLY_MISMATCH, "another type's version reply is a mismatch");
+}
+
 static void test_get_state(void)
 {
     static const uint8_t wire[20] = {
@@ -398,7 +488,7 @@ static void test_get_setpoints(void)
     crumbs_msg_init(&reply, DCMT_TYPE_ID, DCMT_OP_GET_STATE);
     CHECK(dcmt_setpoints_pack(&reply, &tx) == 0, "pack setpoints under GET_STATE");
     fake_bus_serve(&reply);
-    CHECK(dcmt_get_setpoints(&g_dev, &rx) == -1, "a reply with the wrong opcode is refused");
+    CHECK(dcmt_get_setpoints(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "a reply with the wrong opcode is refused");
 }
 
 /* DCMT_SETPOINTS_OFF_* name the same bytes the field list packs. */
@@ -493,7 +583,7 @@ static void test_get_inputs(void)
     crumbs_msg_init(&reply, DCMT_TYPE_ID, DCMT_OP_GET_STATE);
     CHECK(dcmt_inputs_pack(&reply, &tx) == 0, "pack inputs under GET_STATE");
     fake_bus_serve(&reply);
-    CHECK(dcmt_get_inputs(&g_dev, &rx) == -1, "a reply with the wrong opcode is refused");
+    CHECK(dcmt_get_inputs(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "a reply with the wrong opcode is refused");
 }
 
 /* DCMT_INPUTS_OFF_* name the same bytes the field list packs. */
@@ -556,6 +646,8 @@ int main(void)
     test_get_inputs();
     test_inputs_offsets();
     test_inputs_length_rule();
+    test_get_reply_mismatch();
+    test_every_getter_checks_reply_identity();
     if (g_failures)
     {
         printf("dcmt_roundtrip: %d failure(s)\n", g_failures);

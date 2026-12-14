@@ -22,8 +22,9 @@ extern "C"
 
 /*
  * Type and opcodes, declared once: the build fails on a duplicate opcode,
- * an opcode above 0xFF or equal to 0xFE, an opcode equal to a bread-common
- * one (0x7A-0x7F, BREAD_COMMON_OPS), or a type of 0x00. Each payload
+ * an opcode above 0xFF or equal to one CRUMBS reserves (0xFD and 0xFE, and
+ * 0x00 from CRUMBS 0.18.0), an opcode equal to a bread-common one
+ * (0x7A-0x7F, BREAD_COMMON_OPS), or a type of 0x00. Each payload
  * layout is declared once below and packed and unpacked through the
  * generated codec by the wrappers here; Slice firmware is meant to use the
  * same pack/unpack (feastorg/Slice_RLHT#11, feastorg/Slice_DCMT#28).
@@ -599,12 +600,10 @@ static inline int rlht_get_state(const crumbs_device_t *dev, rlht_state_result_t
 
     dev->delay_fn(CRUMBS_DEFAULT_QUERY_DELAY_US);
 
-    rc = crumbs_controller_read(dev->ctx, dev->addr, &reply, dev->read_fn, dev->io);
+    rc = crumbs_controller_read_expect(dev->ctx, dev->addr, RLHT_TYPE_ID, RLHT_OP_GET_STATE, &reply,
+                                       dev->read_fn, dev->io);
     if (rc != 0)
         return rc;
-
-    if (reply.type_id != RLHT_TYPE_ID || reply.opcode != RLHT_OP_GET_STATE)
-        return -1;
 
     return rlht_parse_state_payload(reply.data, reply.data_len, out);
 }
@@ -623,12 +622,10 @@ static inline int rlht_get_version(const crumbs_device_t *dev, rlht_version_resu
 
     dev->delay_fn(CRUMBS_DEFAULT_QUERY_DELAY_US);
 
-    rc = crumbs_controller_read(dev->ctx, dev->addr, &reply, dev->read_fn, dev->io);
+    rc = crumbs_controller_read_expect(dev->ctx, dev->addr, RLHT_TYPE_ID, 0x00, &reply,
+                                       dev->read_fn, dev->io);
     if (rc != 0)
         return rc;
-
-    if (reply.type_id != RLHT_TYPE_ID || reply.opcode != 0x00)
-        return -1;
 
     rc = crumbs_msg_read_u16(reply.data, reply.data_len, 0, &out->crumbs_version);
     if (rc != 0)
@@ -657,12 +654,10 @@ static inline int rlht_get_caps(const crumbs_device_t *dev, rlht_caps_result_t *
 
     dev->delay_fn(CRUMBS_DEFAULT_QUERY_DELAY_US);
 
-    rc = crumbs_controller_read(dev->ctx, dev->addr, &reply, dev->read_fn, dev->io);
+    rc = crumbs_controller_read_expect(dev->ctx, dev->addr, RLHT_TYPE_ID, BREAD_OP_GET_CAPS, &reply,
+                                       dev->read_fn, dev->io);
     if (rc != 0)
         return rc;
-
-    if (reply.type_id != RLHT_TYPE_ID || reply.opcode != BREAD_OP_GET_CAPS)
-        return -1;
 
     rc = bread_caps_parse_payload(reply.data, reply.data_len, &parsed);
     if (rc != 0)
@@ -688,12 +683,10 @@ static inline int rlht_get_watchdog(const crumbs_device_t *dev, bread_watchdog_r
 
     dev->delay_fn(CRUMBS_DEFAULT_QUERY_DELAY_US);
 
-    rc = crumbs_controller_read(dev->ctx, dev->addr, &reply, dev->read_fn, dev->io);
+    rc = crumbs_controller_read_expect(dev->ctx, dev->addr, RLHT_TYPE_ID, BREAD_OP_GET_WATCHDOG, &reply,
+                                       dev->read_fn, dev->io);
     if (rc != 0)
         return rc;
-
-    if (reply.type_id != RLHT_TYPE_ID || reply.opcode != BREAD_OP_GET_WATCHDOG)
-        return -1;
 
     return bread_watchdog_parse_payload(reply.data, reply.data_len, out);
 }
@@ -712,12 +705,10 @@ static inline int rlht_get_faults(const crumbs_device_t *dev, bread_faults_resul
 
     dev->delay_fn(CRUMBS_DEFAULT_QUERY_DELAY_US);
 
-    rc = crumbs_controller_read(dev->ctx, dev->addr, &reply, dev->read_fn, dev->io);
+    rc = crumbs_controller_read_expect(dev->ctx, dev->addr, RLHT_TYPE_ID, BREAD_OP_GET_FAULTS, &reply,
+                                       dev->read_fn, dev->io);
     if (rc != 0)
         return rc;
-
-    if (reply.type_id != RLHT_TYPE_ID || reply.opcode != BREAD_OP_GET_FAULTS)
-        return -1;
 
     return bread_faults_parse_payload(reply.data, reply.data_len, out);
 }

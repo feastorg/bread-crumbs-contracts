@@ -107,6 +107,88 @@ static void test_clear_watchdog_trip(void)
     CHECK(rlht_send_clear_watchdog_trip(NULL) == -1, "NULL device is refused");
 }
 
+/* Serve a frame of this type and opcode, empty, and require the getter to
+ * report it as a mismatch, or not: the identity check runs before any parse,
+ * so an empty reply of the right identity fails the parse instead. */
+#define CHECK_GET_MISMATCH(call, type, op, what)                               \
+    do                                                                         \
+    {                                                                          \
+        crumbs_message_t m_;                                                   \
+        crumbs_msg_init(&m_, (type), (op));                                    \
+        fake_bus_serve(&m_);                                                   \
+        CHECK((call) == CRUMBS_RX_REPLY_MISMATCH, what);                       \
+    } while (0)
+
+#define CHECK_GET_IDENTITY_MATCHES(call, type, op, what)                       \
+    do                                                                         \
+    {                                                                          \
+        crumbs_message_t m_;                                                   \
+        crumbs_msg_init(&m_, (type), (op));                                    \
+        fake_bus_serve(&m_);                                                   \
+        CHECK((call) != CRUMBS_RX_REPLY_MISMATCH, what);                       \
+    } while (0)
+
+/* Every getter: its own type and opcode is not a mismatch; its own opcode
+ * under another type, and another opcode under its own type, are. */
+static void test_every_getter_checks_reply_identity(void)
+{
+    rlht_state_result_t r0;
+    rlht_version_result_t r1;
+    rlht_caps_result_t r2;
+    bread_watchdog_result_t r3;
+    bread_faults_result_t r4;
+
+    fake_bus_bind();
+    CHECK_GET_IDENTITY_MATCHES(rlht_get_state(&g_dev, &r0), RLHT_TYPE_ID, RLHT_OP_GET_STATE, "rlht_get_state: its own identity");
+    CHECK_GET_MISMATCH(rlht_get_state(&g_dev, &r0), 0x42, RLHT_OP_GET_STATE, "rlht_get_state: another type");
+    CHECK_GET_MISMATCH(rlht_get_state(&g_dev, &r0), RLHT_TYPE_ID, (RLHT_OP_GET_STATE) ^ 0x01, "rlht_get_state: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(rlht_get_version(&g_dev, &r1), RLHT_TYPE_ID, 0x00, "rlht_get_version: its own identity");
+    CHECK_GET_MISMATCH(rlht_get_version(&g_dev, &r1), 0x42, 0x00, "rlht_get_version: another type");
+    CHECK_GET_MISMATCH(rlht_get_version(&g_dev, &r1), RLHT_TYPE_ID, (0x00) ^ 0x01, "rlht_get_version: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(rlht_get_caps(&g_dev, &r2), RLHT_TYPE_ID, BREAD_OP_GET_CAPS, "rlht_get_caps: its own identity");
+    CHECK_GET_MISMATCH(rlht_get_caps(&g_dev, &r2), 0x42, BREAD_OP_GET_CAPS, "rlht_get_caps: another type");
+    CHECK_GET_MISMATCH(rlht_get_caps(&g_dev, &r2), RLHT_TYPE_ID, (BREAD_OP_GET_CAPS) ^ 0x01, "rlht_get_caps: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(rlht_get_watchdog(&g_dev, &r3), RLHT_TYPE_ID, BREAD_OP_GET_WATCHDOG, "rlht_get_watchdog: its own identity");
+    CHECK_GET_MISMATCH(rlht_get_watchdog(&g_dev, &r3), 0x42, BREAD_OP_GET_WATCHDOG, "rlht_get_watchdog: another type");
+    CHECK_GET_MISMATCH(rlht_get_watchdog(&g_dev, &r3), RLHT_TYPE_ID, (BREAD_OP_GET_WATCHDOG) ^ 0x01, "rlht_get_watchdog: another opcode");
+    CHECK_GET_IDENTITY_MATCHES(rlht_get_faults(&g_dev, &r4), RLHT_TYPE_ID, BREAD_OP_GET_FAULTS, "rlht_get_faults: its own identity");
+    CHECK_GET_MISMATCH(rlht_get_faults(&g_dev, &r4), 0x42, BREAD_OP_GET_FAULTS, "rlht_get_faults: another type");
+    CHECK_GET_MISMATCH(rlht_get_faults(&g_dev, &r4), RLHT_TYPE_ID, (BREAD_OP_GET_FAULTS) ^ 0x01, "rlht_get_faults: another opcode");
+}
+
+/* A reply of another type or opcode is reported as CRUMBS_RX_REPLY_MISMATCH,
+ * through crumbs_controller_read_expect(), not parsed. */
+static void test_get_reply_mismatch(void)
+{
+    rlht_state_t tx;
+    rlht_state_result_t rx;
+    rlht_version_result_t ver;
+    crumbs_message_t reply;
+
+    fake_bus_bind();
+    memset(&tx, 0, sizeof tx);
+    crumbs_msg_init(&reply, RLHT_TYPE_ID, RLHT_OP_GET_STATE);
+    CHECK(rlht_state_pack(&reply, &tx) == 0, "pack state");
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_state(&g_dev, &rx) == 0, "the matching reply is read");
+
+    reply.opcode = BREAD_OP_GET_CAPS;
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_state(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "another opcode is a mismatch");
+
+    reply.opcode = RLHT_OP_GET_STATE;
+    reply.type_id = 0x42;
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_state(&g_dev, &rx) == CRUMBS_RX_REPLY_MISMATCH, "another type is a mismatch");
+
+    CHECK(crumbs_build_version_reply(&reply, RLHT_TYPE_ID, 1, 2, 3) == 0, "build version reply");
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_version(&g_dev, &ver) == 0, "the matching version reply is read");
+    reply.type_id = 0x42;
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_version(&g_dev, &ver) == CRUMBS_RX_REPLY_MISMATCH, "another type's version reply is a mismatch");
+}
+
 static void test_get_state(void)
 {
     /* Every field distinct, so a swapped or shifted field cannot pass. */
@@ -243,6 +325,8 @@ int main(void)
     test_get_state();
     test_get_state_estop_count();
     test_state_length_rule();
+    test_get_reply_mismatch();
+    test_every_getter_checks_reply_identity();
     if (g_failures)
     {
         printf("rlht_roundtrip: %d failure(s)\n", g_failures);

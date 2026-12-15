@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `rlht_get_version()` and `dcmt_get_version()` parse into a copy, so a version reply too short for the parser returns `-1` with `*out` untouched; they wrote `crumbs_version` before failing on the module fields (#100).
+
+### Changed
+
+- Each header documents its getters' return codes in one comment above the first getter: `0`; the query's send code as `crumbs_controller_send()` returned it, which can be positive; `CRUMBS_RX_REPLY_MISMATCH` (`-7`); `-2` for a CRC failure; `-1` for a bad argument or device, a failed or short read, a bad header, or a payload of a length the parser refuses. `-1` and `-2` can also come from the send (#100).
+
 ## [0.17.0] - 2026-12-14
 
 ### Changed

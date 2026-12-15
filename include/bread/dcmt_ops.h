@@ -806,6 +806,21 @@ static inline int dcmt_parse_state_payload(const uint8_t *data, uint8_t data_len
     return dcmt_state_unpack(data, data_len, out);
 }
 
+/*
+ * The getters (dcmt_get_*) stage their query with SET_REPLY, wait
+ * CRUMBS_DEFAULT_QUERY_DELAY_US, read the reply through
+ * crumbs_controller_read_expect() and parse it into *out. Each returns:
+ *   0                          success;
+ *   -1                         NULL out, a device without read_fn or delay_fn,
+ *                              a short read or bad header, or a payload too
+ *                              short for the parser;
+ *   -2                         a reply that fails the CRC;
+ *   CRUMBS_RX_REPLY_MISMATCH   (-7) a reply of another type or opcode;
+ *   otherwise                  the code crumbs_controller_send() returned for
+ *                              the query.
+ * After a non-zero return, use nothing in *out; the version getters leave it
+ * untouched.
+ */
 static inline int dcmt_get_state(const crumbs_device_t *dev, dcmt_state_result_t *out)
 {
     crumbs_message_t reply;
@@ -925,16 +940,22 @@ static inline int dcmt_get_version(const crumbs_device_t *dev, dcmt_version_resu
     if (rc != 0)
         return rc;
 
-    rc = crumbs_msg_read_u16(reply.data, reply.data_len, 0, &out->crumbs_version);
+    /* Parse into a copy, so a short reply leaves *out as it was. */
+    dcmt_version_result_t v;
+    rc = crumbs_msg_read_u16(reply.data, reply.data_len, 0, &v.crumbs_version);
     if (rc != 0)
         return rc;
-    rc = crumbs_msg_read_u8(reply.data, reply.data_len, 2, &out->fw_major);
+    rc = crumbs_msg_read_u8(reply.data, reply.data_len, 2, &v.fw_major);
     if (rc != 0)
         return rc;
-    rc = crumbs_msg_read_u8(reply.data, reply.data_len, 3, &out->fw_minor);
+    rc = crumbs_msg_read_u8(reply.data, reply.data_len, 3, &v.fw_minor);
     if (rc != 0)
         return rc;
-    return crumbs_msg_read_u8(reply.data, reply.data_len, 4, &out->fw_patch);
+    rc = crumbs_msg_read_u8(reply.data, reply.data_len, 4, &v.fw_patch);
+    if (rc != 0)
+        return rc;
+    *out = v;
+    return 0;
 }
 
 static inline int dcmt_get_caps(const crumbs_device_t *dev, dcmt_caps_result_t *out)

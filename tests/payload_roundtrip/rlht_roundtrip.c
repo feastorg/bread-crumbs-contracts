@@ -107,6 +107,24 @@ static void test_clear_watchdog_trip(void)
     CHECK(rlht_send_clear_watchdog_trip(NULL) == -1, "NULL device is refused");
 }
 
+/* A version reply too short for the parser fails with -1 and leaves *out as
+ * it was. */
+static void test_get_version_short_reply(void)
+{
+    rlht_version_result_t ver, before;
+    crumbs_message_t reply;
+
+    fake_bus_bind();
+    memset(&ver, 0x5A, sizeof ver);
+    before = ver;
+    crumbs_msg_init(&reply, RLHT_TYPE_ID, 0x00);
+    crumbs_msg_add_u8(&reply, 0x40);
+    crumbs_msg_add_u8(&reply, 0x06);
+    fake_bus_serve(&reply);
+    CHECK(rlht_get_version(&g_dev, &ver) == -1, "a two-byte version reply is refused");
+    CHECK(memcmp(&ver, &before, sizeof ver) == 0, "out is untouched");
+}
+
 /* Serve a frame of this type and opcode, empty, and require the getter to
  * report it as a mismatch, or not: the identity check runs before any parse,
  * so an empty reply of the right identity fails the parse instead. */
@@ -327,6 +345,7 @@ int main(void)
     test_state_length_rule();
     test_get_reply_mismatch();
     test_every_getter_checks_reply_identity();
+    test_get_version_short_reply();
     if (g_failures)
     {
         printf("rlht_roundtrip: %d failure(s)\n", g_failures);

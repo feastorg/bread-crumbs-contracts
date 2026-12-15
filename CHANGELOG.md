@@ -8,7 +8,7 @@
 
 ### Changed
 
-- Each header documents its getters' return codes in one comment above the first getter: `0`, `-1` (argument, device, short read or header, or short payload), `-2` (CRC), `CRUMBS_RX_REPLY_MISMATCH` (`-7`), or the query's send code (#100).
+- Each header documents its getters' return codes in one comment above the first getter: `0`; the query's send code as `crumbs_controller_send()` returned it, which can be positive; `CRUMBS_RX_REPLY_MISMATCH` (`-7`); `-2` for a CRC failure; `-1` for a bad argument or device, a failed or short read, a bad header, or a payload of a length the parser refuses. `-1` and `-2` can also come from the send (#100).
 
 ## [0.17.0] - 2026-12-14
 

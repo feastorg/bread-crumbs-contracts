@@ -809,17 +809,18 @@ static inline int dcmt_parse_state_payload(const uint8_t *data, uint8_t data_len
 /*
  * The getters (dcmt_get_*) stage their query with SET_REPLY, wait
  * CRUMBS_DEFAULT_QUERY_DELAY_US, read the reply through
- * crumbs_controller_read_expect() and parse it into *out. Each returns:
- *   0                          success;
- *   -1                         NULL out, a device without read_fn or delay_fn,
- *                              a short read or bad header, or a payload too
- *                              short for the parser;
- *   -2                         a reply that fails the CRC;
- *   CRUMBS_RX_REPLY_MISMATCH   (-7) a reply of another type or opcode;
- *   otherwise                  the code crumbs_controller_send() returned for
- *                              the query.
- * After a non-zero return, use nothing in *out; the version getters leave it
- * untouched.
+ * crumbs_controller_read_expect() and parse it into *out. Each returns 0 on
+ * success. Otherwise:
+ *   - if the query's write fails, whatever crumbs_controller_send() returned,
+ *     as is: -1, -2 (ctx not a controller) or -3 from CRUMBS, or the HAL's own
+ *     code, which can be positive (an Arduino address NACK is 2);
+ *   - CRUMBS_RX_REPLY_MISMATCH (-7) for a reply of another type or opcode;
+ *   - -2 for a reply that fails the CRC;
+ *   - -1 for NULL out or dev, a device without ctx, write_fn, read_fn or
+ *     delay_fn, a failed or short read, a bad header, or a payload of a length
+ *     the parser refuses (some parsers take only their exact length).
+ * So -1 and -2 do not say on their own which step failed. After a non-zero
+ * return, use nothing in *out; the version getters leave it untouched.
  */
 static inline int dcmt_get_state(const crumbs_device_t *dev, dcmt_state_result_t *out)
 {
@@ -924,10 +925,12 @@ static inline int dcmt_get_inputs(const crumbs_device_t *dev, dcmt_inputs_result
 static inline int dcmt_get_version(const crumbs_device_t *dev, dcmt_version_result_t *out)
 {
     crumbs_message_t reply;
+    dcmt_version_result_t v;
     int rc;
 
     if (!out || dcmt_validate_query_device(dev) != 0)
         return -1;
+    memset(&v, 0, sizeof v);
 
     rc = dcmt_query_version(dev);
     if (rc != 0)
@@ -940,8 +943,7 @@ static inline int dcmt_get_version(const crumbs_device_t *dev, dcmt_version_resu
     if (rc != 0)
         return rc;
 
-    /* Parse into a copy, so a short reply leaves *out as it was. */
-    dcmt_version_result_t v;
+    /* Parse into the copy, so a short reply leaves *out as it was. */
     rc = crumbs_msg_read_u16(reply.data, reply.data_len, 0, &v.crumbs_version);
     if (rc != 0)
         return rc;
